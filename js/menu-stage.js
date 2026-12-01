@@ -1,5 +1,5 @@
 import * as T from "../vendor/three.module.min.js";
-import { mage } from "./figures.js";
+import { mage, poseResultMage } from "./figures.js";
 import { danceFigure } from "./dance.js";
 import { addSkyline } from "./tower.js";
 
@@ -77,6 +77,7 @@ export function createMenuStage() {
   const sky=new T.Group(); addSkyline(sky); dance.add(sky);
   scene.fog=new T.FogExp2(0x48415e,.032);
   const hero=mage(); dance.add(hero);
+  const portrait=mage(); scene.add(portrait);
   dais(dance,1.48);
   const shadow=mesh(dance,new T.CircleGeometry(.46,32),0x363047,0,-.009,.05);
   shadow.rotation.x=-Math.PI/2;shadow.scale.y=.65;
@@ -103,9 +104,12 @@ export function createMenuStage() {
       renderer.setPixelRatio(dpr);renderer.setSize(w,h,false);
     }
     const dancing=mode==="home",aspect=w/h;
-    const half=dancing?Math.max(1.95,1.82/aspect):Math.max(.98,1.55/aspect);
+    const result=mode==="result";
+    const half=result ? Math.max(1.69,1.31/aspect) : dancing ? Math.max(1.95,1.82/aspect) : Math.max(.98,1.55/aspect);
     camera.left=-half*aspect;camera.right=-camera.left;camera.top=half;camera.bottom=-half;camera.updateProjectionMatrix();
-    if(dancing) {
+    if(result) {
+      camera.position.set(2.4,2.25,8.4);camera.lookAt(0,1.45,0);
+    } else if(dancing) {
       camera.position.set(1.85,2.02,8.4);camera.lookAt(0,1.45,0);
       danceFigure(hero,seconds,calm);
     } else {
@@ -115,13 +119,15 @@ export function createMenuStage() {
       prop.armillary.rotation.y=calm?.45:seconds*.32;
     }
     renderer.render(scene,camera);
-    if (!frozen && (dancing || !calm)) frame=requestAnimationFrame(draw);
+    if (!result && !frozen && (dancing || !calm)) frame=requestAnimationFrame(draw);
   }
-  function mount(target,next,settings) {
+  function mount(target,next,settings,outcome) {
     stop(); host=target;mode=next;low=Boolean(settings.low);
     calm=Boolean(settings.calm)||matchMedia("(prefers-reduced-motion: reduce)").matches;
     if(!host) {renderer.domElement.remove();return;}
     dance.visible=next==="home";desk.visible=next==="edit";
+    portrait.visible=next==="result";
+    if (portrait.visible) poseResultMage(portrait,outcome);
     host.append(renderer.domElement);draw(performance.now());
   }
   document.addEventListener("visibilitychange",()=>{ stop();if(!document.hidden && host) draw(performance.now()); });

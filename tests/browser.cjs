@@ -263,7 +263,10 @@ const mime = {
     assert(honor.length > 0);
     const summary = ["文字数魔法", "WAVE 2/10", points, honor, "#文字数魔法", gameUrl];
     assert.equal(await page.locator(".pagehead h2").innerText(), summary[0]);
-    assert.deepEqual(await page.locator(".result-summary > *").allTextContents(), summary.slice(1));
+    assert.deepEqual(await page.locator(".result-summary > :not(.outcome)").allTextContents(), summary.slice(1,4));
+    assert(!(await page.locator(".result-panel").innerText()).includes("#文字数魔法"));
+    assert.equal(await page.locator('.result-panel a[href="' + gameUrl + '"]').count(), 0);
+    await page.locator(".result-stage canvas").waitFor();
     await checkShare(summary);
     const beforeRetry = await page.locator(".result-chant").innerText();
     await act("retry");

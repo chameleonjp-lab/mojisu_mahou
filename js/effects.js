@@ -1,6 +1,6 @@
 import * as T from "../vendor/three.module.min.js";
 
-import { lightningTier } from "./battle.mjs";
+import { lightningTier, lightningBoltCount } from "./battle.mjs";
 
 const TAU = Math.PI * 2;
 const clamp = (n) => Math.max(0, Math.min(1, n));
@@ -52,10 +52,12 @@ function glintMap() {
 const glint = glintMap();
 const transform = new T.Object3D();
 const lightningTiers = [
-  { color: 0x2676fa, light: 0xaddaff, ink: 0x123f9e, trunks: 1, forks: 0, arcs: 0, seconds: .55 },
-  { color: 0x2363fa, light: 0x9ad6ff, ink: 0x1736a2, trunks: 1, forks: 2, arcs: 0, seconds: .70 },
-  { color: 0x2954ef, light: 0xabddff, ink: 0x1039aa, trunks: 2, forks: 2, arcs: 2, seconds: .88 },
-  { color: 0x374be9, light: 0xb6e4ff, ink: 0x162fa8, trunks: 4, forks: 3, arcs: 4, seconds: 1.12 },
+  { color: 0x2676fa, light: 0xaddaff, ink: 0x123f9e, seconds: .60 },
+  { color: 0x236bfa, light: 0xb5deff, ink: 0x1736a2, seconds: .72 },
+  { color: 0x295def, light: 0xbfe4ff, ink: 0x1039aa, seconds: .84 },
+  { color: 0x3457ef, light: 0xc9eaff, ink: 0x1637aa, seconds: .98 },
+  { color: 0x374be9, light: 0xd3f0ff, ink: 0x162fa8, seconds: 1.12 },
+  { color: 0x3651ff, light: 0xe2f8ff, ink: 0x162fa8, seconds: 1.30 },
 ];
 
 const hostile = {
@@ -514,7 +516,7 @@ function buildSpell(scene, event, length, low, origin) {
   const root = rootAt(scene,event);
   const seal = floorMark({...event, shape:"circle"},2,palette,Math.ceil(length/20));
   root.add(seal);
-  const filament = .125 + .0038*length, height = 6.1 + length*.060;
+  const filament = .20 + tier*.085 + length*.002, height = 6.1 + length*.060;
   const phase = event.x*1.73 + event.z*.94 + length*.37;
   const strokes = [], target = new T.Vector3(0,.11,0);
   function stroke(points, width, delay, kind) {
@@ -528,19 +530,26 @@ function buildSpell(scene, event, length, low, origin) {
   }
   const top = polar(.55 + event.r*.14,phase,height);
   const spine = stroke(jaggedPath(top,target,8+tier*2,filament*2.9,phase),filament,0,"thunderbolt");
-  for (let i = 0; i < palette.trunks - 1; i++) {
-    const angle = phase + (tier === 2 ? Math.PI : i*TAU/3);
-    const landing = tier === 2 ? target : polar(event.r*.52,angle,.11);
-    const sky = polar(event.r*(tier === 2 ? .78 : .91),angle,height*(.84+.04*i));
-    stroke(jaggedPath(sky,landing,8,filament*2.2,phase+i+2),filament*.72,.045+.047*i,"thunderbolt");
+  const satellites = lightningBoltCount(length) - 1;
+  // Equal-area spacing fills the interior as well as the rim. The golden angle
+  // keeps neighbouring bolts from falling on the same radial line.
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < satellites; i++) {
+    const angle = phase + i*goldenAngle;
+    const radius = event.r*.92*Math.sqrt((i+1)/satellites);
+    const landing = polar(radius,angle,.11);
+    const sky = polar(radius*1.12,angle+.14,height*(.70+.09*(i%4)));
+    stroke(jaggedPath(sky,landing,low ? 6 : 9,filament*1.8,phase+i+2),
+      filament*.76,.026*(1+i%5),"thunderbolt");
   }
-  for (let i = 0; i < palette.forks; i++) {
-    const joint = spine[Math.floor(spine.length*(.30+i*.12))];
-    const angle = phase + .5 + i*TAU/palette.forks;
+  const forks = tier + 1;
+  for (let i = 0; i < forks; i++) {
+    const joint = spine[Math.floor(spine.length*(.28+.07*i))];
+    const angle = phase + .5 + i*TAU/forks;
     const end = polar(event.r*(.49+.07*i),angle,.19);
     stroke(jaggedPath(joint,end,6,filament*1.8,phase-i),filament*.48,.025+.018*i,"lightning-fork");
   }
-  const arcCount = low ? Math.ceil(palette.arcs/2) : palette.arcs;
+  const arcCount = (tier + 1) * (low ? 1 : 2);
   for (let i = 0; i < arcCount; i++) {
     const angle = phase + i*TAU/arcCount;
     const end = polar(event.r*.85,angle,.09);

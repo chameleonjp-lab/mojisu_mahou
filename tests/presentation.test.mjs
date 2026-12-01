@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Box3, Scene, Vector3 } from "../vendor/three.module.min.js";
-import { mage, monster, animateFigure } from "../js/figures.js";
+import { mage, monster, animateFigure, poseResultMage } from "../js/figures.js";
 import { danceFigure, DANCE_TITLES, DANCE_LOOP_SECONDS } from "../js/dance.js";
 import { createEffects } from "../js/effects.js";
 import { chantAt } from "../js/battle-labels.js";
 import { scoreHonor, honorThresholds } from "../js/honors.js";
 import { locales } from "../js/i18n.js";
-import { createMageProtection } from "../js/world.js";
+import { createMageProtection, roofImpactPixels } from "../js/world.js";
 import { spell } from "../js/battle.mjs";
 
 test("the last glyph gets its own half second before each phrase changes", () => {
@@ -52,8 +52,9 @@ test("each face is attached to the head and a hit takes priority over a cast", (
 });
 
 test("blue lightning tiers hit the centre immediately and keep their silhouette on low graphics", () => {
-  for (const [length, trunks, forks, arcs] of [[4,1,0,0],[12,1,0,0],[13,1,2,0],[24,1,2,0],
-    [25,2,2,2],[40,2,2,2],[41,4,3,4],[60,4,3,4]]) {
+  let previousWidth = 0;
+  for (const [length, trunks, forks, arcs] of [[4,2,1,2],[10,2,1,2],[11,4,2,4],[20,4,2,4],
+    [21,6,3,6],[30,6,3,6],[31,9,4,8],[40,9,4,8],[41,12,5,10],[50,12,5,10],[51,16,6,12],[60,16,6,12]]) {
     for (const low of [false,true]) {
       const scene = new Scene(), effects = createEffects(scene);
       const r = Math.sqrt(length/Math.PI);
@@ -69,6 +70,10 @@ test("blue lightning tiers hit the centre immediately and keep their silhouette 
       assert(path.getY(0) > 4 && path.getY(last) < .12);
       assert.equal(path.getX(last),0); assert.equal(path.getZ(last),0);
       const uniforms = bolts[0].material.uniforms;
+      if (!low) {
+        assert(uniforms.width.value > previousWidth);
+        previousWidth = uniforms.width.value;
+      }
       assert.equal(uniforms.head.value,1);
       assert(uniforms.color.value.b > uniforms.color.value.g && uniforms.color.value.g > uniforms.color.value.r);
       g.events.length = 0;
@@ -80,10 +85,39 @@ test("blue lightning tiers hit the centre immediately and keep their silhouette 
         const k = positions.count-1;
         assert(Math.hypot(positions.getX(k),positions.getZ(k)) <= r);
       }
+      const landings = bolts.map(bolt => {
+        const p = bolt.geometry.attributes.position, i = p.count - 1;
+        return Math.hypot(p.getX(i),p.getZ(i));
+      });
+      assert(Math.max(...landings) > .89 * r);
+      if (length > 30) assert(landings.some(distance => distance > 0 && distance < r * .5));
       effects.update(g,2,low,false);
       assert.equal(scene.children.length,0);
     }
   }
+});
+
+test("the roof impact has four bounded strengths and settles within 240 ms", () => {
+  for (const [length, peak] of [[24,0],[25,.85],[34,.85],[35,1.7],[44,1.7],[45,2.55],[54,2.55],[55,3.4],[60,3.4]]) {
+    assert(Math.abs(roofImpactPixels(length,0) - peak) < 1e-8);
+    for (let i = 0; i < 24; i++) assert(Math.abs(roofImpactPixels(length,i/100)) <= peak + 1e-8);
+    assert.equal(roofImpactPixels(length,.24),0);
+    assert.equal(roofImpactPixels(length,Infinity),0);
+  }
+});
+
+test("the result mage raises both hands to celebrate and bows after a loss", () => {
+  const model = mage(), j = model.userData.joints;
+  const height = joint => joint.getWorldPosition(new Vector3()).y;
+  poseResultMage(model,"won");
+  assert(height(j.staff) > height(j["casting-arm"]));
+  assert(height(j["book-elbow"]) > height(j["book-arm"]));
+  assert(j.head.rotation.x < 0);
+  poseResultMage(model,"lost");
+  assert(height(j.staff) < height(j["casting-arm"]));
+  assert(j.head.rotation.x > .3 && j.spine.rotation.x > .3);
+  poseResultMage(model,"retired");
+  assert.equal(j.spine.rotation.x,0);
 });
 
 test("all 50 score bands have distinct titles in each supported language", () => {

@@ -659,6 +659,17 @@ function figurine(type){
   return root;
 }
 export const mage=()=>figurine('mage');
+export function poseResultMage(model, outcome) {
+  const {joints} = model.userData;
+  const won = outcome === "won", lost = outcome === "lost";
+  animateFigure(model, {calm:true, hurt:lost ? 1 : 0});
+  joints.spine.rotation.set(lost ? .48 : won ? -.09 : 0, 0, lost ? .05 : 0);
+  joints.head.rotation.set(lost ? .52 : won ? -.19 : .05, 0, 0);
+  joints["casting-arm"].rotation.set(won ? -.62 : .14, 0, won ? 2.03 : .08);
+  joints["book-arm"].rotation.set(won ? -.62 : .14, 0, won ? -2.03 : -.08);
+  joints["wand-elbow"].rotation.x = joints["book-elbow"].rotation.x = won ? -.9 : lost ? .32 : 0;
+  joints.staff.rotation.set(won ? .76 : 0, 0, won ? -2.45 : lost ? -.34 : 0);
+}
 export const monster=(type)=>figurine(type);
 export function animateFigure(model,{time=0,movement=0,warning=0,cast=0,hurt=0,calm=false,phase=0}={}){
   const {joints,type,legs,wings}=model.userData, t=time*0.001+phase*0.73,
