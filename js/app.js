@@ -10,6 +10,7 @@ import {
   waves,
   referenceTime,
 } from "./battle.mjs";
+import { scoreHonor } from "./honors.js";
 import { createScore } from "./score.js";
 import { createBattleLabels } from "./battle-labels.js";
 import { tutorialText } from "./tutorial-text.js";
@@ -30,10 +31,25 @@ const esc = (value) =>
         c
       ],
   );
-let settings = {};
-try {
-  settings = JSON.parse(localStorage.getItem("mojisu-settings-v1")) || {};
-} catch {}
+const settingsKey = "mojisu-settings-v1";
+const defaultKeys = ["KeyW", "KeyA", "KeyS", "KeyD"];
+const validKey = code => typeof code === "string" && /^(Key[A-Z]|Digit[0-9])$/.test(code);
+function readSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(settingsKey));
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
+    const valid = {};
+    if (typeof saved.name === "string") valid.name = saved.name;
+    if (locales.includes(saved.lang)) valid.lang = saved.lang;
+    if (Number.isSafeInteger(saved.best) && saved.best >= 0) valid.best = saved.best;
+    for (const flag of ["low", "mute", "calm"])
+      if (typeof saved[flag] === "boolean") valid[flag] = saved[flag];
+    if (Array.isArray(saved.keys) && saved.keys.length === 4 &&
+        new Set(saved.keys).size === 4 && saved.keys.every(validKey)) valid.keys = saved.keys;
+    return valid;
+  } catch { return {}; }
+}
+const settings = readSettings();
 const score = createScore();
 score.muted(Boolean(settings.mute));
 const battleLabels = createBattleLabels(arena);
@@ -62,7 +78,6 @@ let last = 0,
   origin = [0, 0],
   axis = [0, 0],
   pressed = new Set();
-const defaultKeys = ["KeyW", "KeyA", "KeyS", "KeyD"];
 const keymap = () => settings.keys || defaultKeys;
 const nativeNames = [
   "日本語",
@@ -81,11 +96,21 @@ const nativeNames = [
   "Tiếng Việt",
   "ไทย",
 ];
-function persist() {
+function persist(key) {
   try {
-    localStorage.setItem("mojisu-settings-v1", JSON.stringify(settings));
+    const saved = readSettings();
+    if (key === "best") settings.best = Math.max(saved.best ?? 0, settings.best);
+    saved[key] = settings[key];
+    localStorage.setItem(settingsKey, JSON.stringify(saved));
   } catch {}
 }
+addEventListener("storage", event => {
+  if (event.key !== settingsKey || !event.newValue) return;
+  const { best } = readSettings();
+  if (best === undefined) return;
+  if (settings.best > best) persist("best");
+  else settings.best = best;
+});
 function btn(action, label, cls = "", attrs = "") {
   return (
     '<button type="button" data-do="' +
@@ -99,12 +124,21 @@ function btn(action, label, cls = "", attrs = "") {
     "</button>"
   );
 }
+function resultSummary() {
+  return {
+    wave: "WAVE " + game.wave + "/" + waves.length,
+    points: game.score.toLocaleString(lang),
+    honor: scoreHonor(game.score, lang),
+  };
+}
 function openShare() {
-  const message = screen === "result"
-    ? t.title + " · WAVE " + game.wave + "/10 · " + game.score.toLocaleString(lang) + " pt"
-    : t.title + " · " + t.intro;
   const intent = new URL("https://x.com/intent/tweet");
-  intent.search = new URLSearchParams({ text: message + " #文字数魔法", url: canonical });
+  if (screen === "result") {
+    const { wave, points, honor } = resultSummary();
+    intent.searchParams.set("text", [t.title, wave, points + " pt", honor, "#文字数魔法", canonical].join("\n"));
+  } else {
+    intent.search = new URLSearchParams({ text: t.title + " · " + t.intro + " #文字数魔法", url: canonical });
+  }
   window.open(intent.href, "_blank", "noopener,noreferrer");
 }
 function rankingLink() {
@@ -193,7 +227,7 @@ function entering(page) {
   document.documentElement.classList.toggle("soft-effects", Boolean(settings.low || settings.calm));
   app.hidden = false;
   arena.hidden = true;
-  overlay.hidden = true;
+  overlay.close();
   window.scrollTo(0, 0);
 }
 function page(name, title, body, back = "home") {
@@ -278,7 +312,7 @@ function phraseChoice(id, length) {
     (blocked ? 'disabled aria-describedby="phrase-limit" ' : "") + 'aria-pressed="' + selected + '"',
   );
 }
-function edit() {
+function edit(movedTo = null) {
   const b = ids.length ? spell(ids) : null,
     y = screen === "edit" ? scrollY : 0;
   const focusAction = screen === "edit" ? document.activeElement?.dataset.do : null;
@@ -340,7 +374,14 @@ function edit() {
   } else app.innerHTML = markup;
   if (focusAction) {
     const section = app.querySelector(focusInShelf ? ".shelf" : ".bound-leaf");
-    section?.querySelector('[data-do="' + CSS.escape(focusAction) + '"]:enabled')?.focus({ preventScroll: true });
+    let action = focusAction;
+    if (movedTo !== null && /^(up|down):/.test(action)) {
+      const direction = movedTo === 0 ? "down" : movedTo === ids.length - 1 ? "up" : action.split(":")[0];
+      action = direction + ":" + movedTo;
+    }
+    const selector = '[data-do="' + CSS.escape(action) + '"]:enabled';
+    const target = section.querySelector(selector) || app.querySelector(".shelf " + selector);
+    target?.focus({ preventScroll: true });
   }
   if (!updating) showStage("edit");
   window.scrollTo(0, y);
@@ -461,10 +502,16 @@ async function showRanking(container) {
 function refreshRanking() {
   if (screen === "result") void showRanking($("top"));
 }
-addEventListener("mojisu-score-sent", (event) => {
-  const status = $("receipt");
-  if (screen === "result" && status.dataset.run === event.detail) {
-    status.textContent = "✓ " + t.score;
+function updateReceipt() {
+  const node = $("receipt");
+  if (screen !== "result" || !node || !lastResult) return;
+  const messages = { sent: "✓ " + t.score, pending: t.scorePending, unavailable: t.wait };
+  node.textContent = messages[lastResult.status] ?? "";
+}
+addEventListener("mojisu-score-sent", event => {
+  if (lastResult?.runId === event.detail) {
+    lastResult.status = "sent";
+    updateReceipt();
   }
   refreshRanking();
 });
@@ -517,14 +564,16 @@ async function start() {
     screen = "battle";
     menuStage?.mount(null, null, settings);
     fightMusic();
+    $("pause").setAttribute("aria-label", t.pause);
     arena.hidden = false;
     app.hidden = true;
-    overlay.hidden = true;
+    overlay.close();
     resetInput();
     lastFrameEnd = last = 0;
     debt = 0;
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(loop);
+    if (document.hidden) pause();
+    else frame = requestAnimationFrame(loop);
   } catch (err) {
     console.error(err);
     notice =
@@ -546,7 +595,7 @@ function hud() {
   bar.classList.toggle("critical", game.hp < 30 && game.hp > 0);
   const interval = castInterval(game);
   const frac = game.charge / interval;
-  const ready = game.phase === "fight" && game.charge >= interval && !game.enemies.length;
+  const ready = game.phase === "fight" && game.charge >= interval;
   $("remaining").textContent = ready ? t.ready : (Math.ceil((interval - game.charge) / 100) / 10).toFixed(1) + " s";
   $("clock").classList.toggle("ready", ready);
   $("speed").hidden = ready || game.phase !== "fight" || game.chantRate !== 2;
@@ -628,14 +677,19 @@ function loop(ts) {
 }
 function modal(title, actions) {
   resetInput();
-  overlay.hidden = false;
   overlay.innerHTML =
-    '<div class="panel"><h2>' +
+    '<div class="panel"><h2 id="pause-title">' +
     title +
     '</h2><div class="actions">' +
     actions +
     "</div></div>";
+  if (!overlay.open) overlay.showModal();
+  overlay.querySelector('[data-do="resume"]').focus({preventScroll:true});
 }
+overlay.addEventListener("cancel", event => {
+  event.preventDefault();
+  resume();
+});
 function pause() {
   if (screen !== "battle" || tutorial.active) return;
   screen = "pause";
@@ -646,7 +700,7 @@ function pause() {
 function resume() {
   if (screen !== "pause") return;
   screen = "battle";
-  overlay.hidden = true;
+  overlay.close();
   resetInput();
   if (game.phase === "fight") fightMusic();
   score.paused(false);
@@ -655,7 +709,7 @@ function resume() {
 }
 function finish() {
   if (!run) return;
-  tutorial.complete();
+  tutorial.endRun();
   const runId = run.id;
   const receipt = endRun(
     run,
@@ -666,12 +720,18 @@ function finish() {
   run = null;
   resetInput();
   settings.best = Math.max(settings.best || 0, game.score);
-  persist();
-  lastResult = {runId, receipt};
+  persist("best");
+  const record = {runId, status: "local"};
+  lastResult = record;
+  receipt.then(status => {
+    if (lastResult !== record || record.status === "sent") return;
+    record.status = status;
+    updateReceipt();
+  });
   result();
 }
 function result() {
-  const {runId, receipt} = lastResult;
+  const { wave, points, honor } = resultSummary();
   const {contact, attack} = game.damageTaken;
   const total = contact + attack;
   const contactPercent = total ? Math.round(contact * 100 / total) : 0;
@@ -681,13 +741,16 @@ function result() {
   const rows = entries => '<dl class="result-rows">' + entries.map(([k,v]) =>
     '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join("") + '</dl>';
   page(
-    "result", resultTitle + ' <span class="wave-no">· WAVE ' + game.wave + "</span>",
-    '<div class="panel result-panel"><header><h2>' + game.score.toLocaleString(lang) + ' <small>pt</small></h2><div class="actions">' +
+    "result", t.title,
+    '<div class="panel result-panel"><header><div class="result-summary"><p class="wave-no">' + wave + '</p>' +
+      '<h2>' + points + ' <small>pt</small></h2><p class="result-honor">' + esc(honor) + '</p>' +
+      '<p>#文字数魔法</p><a href="' + canonical + '" target="_blank" rel="noopener noreferrer">' + canonical +
+      '</a></div><p class="outcome">' + resultTitle + '</p><div class="actions">' +
       btn("retry", t.retry, "primary") + btn("choose", t.choose) + btn("share", t.share, "x-share") + btn("home", t.home) + rankingLink() +
       '</div></header><section><h3>' + t.score + '</h3>' +
       rows([[t.kills, game.points.kills], [t.wavePoints, game.points.waves], [t.clearPoints, game.points.clear],
-        [t.timeBonus, game.points.time], [t.penalty, "−" + game.damagePenalty],
-        [t.battleTime, duration(game.battleMs)], [t.reference, duration(referenceTime(game.book))],
+        [t.timeBonus, game.points.time], [t.penalty, game.damagePenalty ? "−" + game.damagePenalty : "0"],
+        [t.battleTime, duration(game.battleMs)],
         [t.casts, game.casts], [t.multi, game.multi], [t.best, settings.best]]) +
       '</section><section><h3>' + t.healthLost + '</h3>' + rows([
         [t.contact, contact + ' HP · ' + contactPercent + '%'],
@@ -696,13 +759,7 @@ function result() {
         '<p>' + verse(id) + '</p>').join('') + '</div><p class="result-tip">' + tip + '</p></section><section class="result-ranking"><h3>' +
       t.rank + ' · 30</h3><div id="receipt" role="status"></div><div id="top"></div></section></div>',
   );
-  const status = $("receipt");
-  status.dataset.run = runId;
-  receipt.then((v) => {
-    if (!status.isConnected || status.textContent) return;
-    if (v === "pending") status.textContent = t.scorePending;
-    if (v === "unavailable") status.textContent = t.wait;
-  });
+  updateReceipt();
   void showRanking($("top"));
 }
 let binding = null;
@@ -729,7 +786,7 @@ document.addEventListener("click", async (e) => {
     lang = val;
     settings.lang = lang;
     t = strings(lang);
-    persist();
+    persist("lang");
     home();
   } else if (a === "view-chant") {
     const order = $("woven-chant");
@@ -754,7 +811,7 @@ document.addEventListener("click", async (e) => {
   } else if ((a === "up" || a === "down") && screen === "edit") {
     const j = i + (a === "up" ? -1 : 1);
     [ids[j], ids[i]] = [ids[i], ids[j]];
-    edit();
+    edit(j);
   } else if (a === "confirm") book("confirm");
   else if (a === "seal" && screen === "confirm") {
     notice = "";
@@ -786,7 +843,7 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("input", (e) => {
   if (e.target.id === "name") {
     settings.name = e.target.value;
-    persist();
+    persist("name");
   }
 });
 document.addEventListener("change", (e) => {
@@ -798,7 +855,7 @@ document.addEventListener("change", (e) => {
       score.muted(settings.mute);
       if (!settings.mute) score.unlock();
     }
-    persist();
+    persist(k);
   }
 });
 $("pause").onclick = pause;
@@ -834,7 +891,7 @@ for (const kind of ["pointerup", "pointercancel", "lostpointercapture"])
     if (e.pointerId === stickId) resetInput();
   });
 arena.addEventListener("pointermove", (event) => {
-  if (event.pointerType !== "mouse" || screen !== "battle" || tutorial.active || stickId !== null) return;
+  if (event.pointerType !== "mouse" || screen !== "battle" || tutorial.active || stickId !== null || pressed.size) return;
   if (arena.dataset.pointer !== "mouse") arena.dataset.pointer = "mouse";
   mouseTarget = event.target.closest("button") ? null : world.floorAt(event.clientX, event.clientY);
 });
@@ -848,19 +905,20 @@ document.addEventListener("keydown", (e) => {
       options();
       return;
     }
-    if (!/^Key[A-Z]$|^Digit[0-9]$/.test(e.code)) return;
+    if (!validKey(e.code)) return;
     const keys = [...keymap()],
       existing = keys.indexOf(e.code);
     if (existing >= 0) keys[existing] = keys[binding];
     keys[binding] = e.code;
     settings.keys = keys;
     binding = null;
-    persist();
+    persist("keys");
     options();
     return;
   }
   if (screen === "battle" && e.code === "Escape") {
-    pause();
+    e.preventDefault();
+    if (!e.repeat) pause();
     return;
   }
   if (

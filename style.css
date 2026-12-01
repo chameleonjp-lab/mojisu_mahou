@@ -344,6 +344,7 @@ td {
   gap: 6px;
 }
 #arena {
+  height: 100svh;
   position: fixed;
   inset: 0;
   background: linear-gradient(#37365c, #ae8191 48%, #e8ac8e 67%, #596482);
@@ -496,7 +497,11 @@ td {
   #clock strong { font-size: 29px; }
   .spell-speech { font-size: 14px; padding: 4px 12px; }
 }
+#overlay:not([open]) { display: none; }
+#overlay::backdrop { background: transparent; }
 #overlay {
+  width: 100%; height: 100%; max-width: none; max-height: none;
+  margin: 0; border: 0; color: inherit;
   z-index: 4;
   position: absolute;
   inset: 0;
@@ -687,7 +692,7 @@ td {
 .bound-leaf .stats { border-color: #aa9460; }
 .bound-leaf .scale { background: repeating-linear-gradient(90deg,transparent 0 11px,#a99d8d44 12px); }
 .bound-leaf .primary { width: 100%; margin-top: 8px; }
-@media(max-width: 690px) and (orientation:portrait) {
+@media(width < 700px) and (orientation:portrait) {
   .home { display: flex; min-height: 100svh; }
   .home-stage { flex: 1 0 auto; min-height: 0; height: clamp(210px, 42svh, 530px); }
   .home .hero { width: 100%; padding: 2px 6vw 14px; }
@@ -695,7 +700,7 @@ td {
   .home .hero p { margin: 6px 0 12px; line-height: 1.45; }
   .home .foot { padding-right: 6vw; }
 }
-@media(max-width: 680px) {
+@media(width < 700px) {
   .grimoire { grid-template-columns: 1fr; }
   .grimoire-head { height: 123px; }
   .grimoire-head h2 { bottom: 11px; }
@@ -836,14 +841,14 @@ td {
 .result-tip { border-left: 2px solid var(--gold); padding-left: .85em; }
 .rules ul { padding-inline-start: 1.3em; }
 .rules li + li { margin-top: .5em; }
-@media (max-width: 680px) and (orientation: portrait) {
-  .scriptorium { height: 100dvh; min-height: 0; padding-block: max(5px,env(safe-area-inset-top)) max(5px,env(safe-area-inset-bottom)); }
+@media (width < 700px) and (orientation: portrait) {
+  .scriptorium { height: 100svh; min-height: 0; padding-block: max(5px,env(safe-area-inset-top)) max(5px,env(safe-area-inset-bottom)); }
   .scriptorium .frame { height: 100%; display: flex; flex-direction: column; }
   .edit-scroll { flex: 1; min-height: 0; overflow: auto; padding-bottom: 6px; }
   .weave-dock { flex: none; }
 }
 @media (orientation: landscape) and (max-height: 600px) {
-  .scriptorium { height: 100dvh; min-height: 0; padding-block: max(4px,env(safe-area-inset-top)) max(4px,env(safe-area-inset-bottom)); }
+  .scriptorium { height: 100svh; min-height: 0; padding-block: max(4px,env(safe-area-inset-top)) max(4px,env(safe-area-inset-bottom)); }
   .scriptorium .frame {
     display: grid; height: 100%; grid-template-columns: minmax(0,1.05fr) minmax(0,1fr);
     grid-template-rows: auto minmax(0,1fr) auto; gap: 4px;
@@ -896,11 +901,11 @@ td {
   .home .foot { grid-row: 4; }
 }
 @media (min-width: 700px) and (min-height: 601px) {
-  .home, .page { min-height: 100dvh; }
-  .scriptorium { height: 100dvh; }
+  .home, .page { min-height: 100svh; }
+  .scriptorium { height: 100svh; }
   .scriptorium .frame { max-width: 1320px; height: 100%; display: flex; flex-direction: column; gap: 8px; }
   .edit-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .grimoire-head { flex: none; height: clamp(84px, 13dvh, 150px); margin-bottom: 6px; }
+  .grimoire-head { flex: none; height: clamp(84px, 13svh, 150px); margin-bottom: 6px; }
   .grimoire { flex: 1; min-height: 0; align-items: stretch; }
   .scriptorium .leaf { overflow-y: auto; overscroll-behavior: contain; }
   .to-weave { display: none; }
@@ -920,3 +925,9 @@ td {
   .bound-leaf .lines .verse-text { grid-column: 2 / -1; }
   .bound-leaf .lines button:first-of-type { grid-column: 2; }
 }
+
+.result-summary { padding-block: .5rem; }
+.result-summary p, .result-summary h2 { margin: .25em 0; }
+.result-summary .wave-no { letter-spacing: .08em; }
+.result-summary .result-honor { color: var(--gold); font: 700 clamp(22px, 4vw, 32px)/1.4 var(--rune); }
+.result-summary a { color: #bddfff; font-size: .875rem; overflow-wrap: anywhere; }

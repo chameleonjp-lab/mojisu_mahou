@@ -62,9 +62,8 @@ export function createTutorial(onFreeze, onContinue, hasPreviousRun) {
       contactAfterWave = wants("contact");
       if (!seen.has("complete")) remember("complete");
     },
-    complete() {
+    endRun() {
       contactAfterWave = false;
-      if (!seen.has("complete")) remember("complete");
     },
     show(key, target, lang) {
       if (!wants(key) || current) return false;

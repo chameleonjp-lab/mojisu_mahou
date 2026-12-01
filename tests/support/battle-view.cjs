@@ -13,6 +13,26 @@ module.exports = async function checkBattleView(page, base) {
     document.querySelector("#app").hidden = true;
     arena.hidden = false;
     const world = makeWorld(canvas), labels = createBattleLabels(arena);
+    window.checkFraming = () => {
+      const g = battle.adventure(battle.spell([0]));
+      battle.nextWave(g);
+      const paint = () => {
+        world.render(g, 1/60, [0,0], true, true);
+        return [world.project(-6,0,4), world.project(6,0,-4), world.project(0,3,0)];
+      };
+      const samples = [paint()];
+      g.player = {x:8, z:2};
+      g.gate.x = -8;
+      g.events.push({kind:"cast", x:-8,z:0,r:2,from:{...g.player},length:4});
+      samples.push(paint());
+      world.reset();
+      g.wave = 9; g.phase = "between";
+      battle.nextWave(g); battle.tick(g);
+      g.enemies[0].x = 8; g.enemies[0].z = -3;
+      g.player = {x:-8,z:0};
+      samples.push(paint());
+      return samples;
+    };
     window.viewWave = wave => {
       world.reset();
       labels.reset();
@@ -53,8 +73,14 @@ module.exports = async function checkBattleView(page, base) {
         survivor: arena.querySelector(".boss-hp").getAttribute("aria-label"), count: arena.querySelectorAll(".boss-hp").length};
     };
   });
-  for (const size of [{ width:402, height:700 }, { width:874, height:402 }]) {
+  let previous;
+  for (const size of [{ width:402, height:700 }, { width:874, height:402 }, {width:820,height:1180}, {width:1280,height:800}]) {
     await page.setViewportSize(size);
+    const [before, cast, boss] = await page.evaluate(() => window.checkFraming());
+    assert.deepEqual(cast, before, "walking and casting must keep the camera fixed");
+    assert.deepEqual(boss, before, "switching from a gate to a boss must keep the camera fixed");
+    if (previous) assert.notDeepEqual(before, previous, "a viewport resize must reframe the arena");
+    previous = before;
     const gate = await page.evaluate(() => window.viewWave(1));
     assert(gate.violet > 8, 'the gate rim must be visible on the canvas');
     assert.equal(gate.active, 0);
