@@ -1,10 +1,14 @@
 // The target can be a control or a projected area of the 3D scene.
 import { tutorialText } from "./tutorial-text.js";
 
-export function createTutorial(onFreeze, onContinue) {
+export function createTutorial(onFreeze, onContinue, hasPreviousRun) {
   const storageKey = "mojisu-tutorial-v1";
   let seen = new Set();
-  try { seen = new Set(JSON.parse(localStorage.getItem(storageKey)) || []); } catch {}
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (saved) seen = new Set(JSON.parse(saved));
+    else if (hasPreviousRun) seen.add("complete");
+  } catch {}
   const dialog = document.createElement("dialog");
   dialog.className = "tutorial";
   dialog.setAttribute("aria-labelledby", "guide-title");

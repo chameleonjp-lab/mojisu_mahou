@@ -420,7 +420,7 @@ export function createScore({
     }
     if (kind === "wave") {
       // Make room for the cadence even after a large simultaneous hit.
-      stop(effects);
+      if (effects.size > 22) stop(effects);
       for (const [beat, hz, length] of [[0,392,.15],[.17,523,.15],[.34,659,.19],[.56,784,.62]]) {
         tone(effects, "horn", hz, when + beat, length, .17);
         tone(effects, "horn", hz / 2, when + beat, length, .095);

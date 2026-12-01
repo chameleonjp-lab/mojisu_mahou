@@ -137,7 +137,7 @@ const tutorial = createTutorial(() => {
   lastFrameEnd = last = 0;
   if (document.hidden) pause();
   else if (!guideBattleStart()) frame = requestAnimationFrame(loop);
-});
+}, Number.isFinite(settings.best));
 function guide(key, target) { return tutorial.show(key, target, lang); }
 function groundTarget(x, z, radius) {
   const center = world.project(x, .12, z), edge = world.project(x + radius, .12, z);
@@ -641,6 +641,7 @@ function resume() {
 }
 function finish() {
   if (!run) return;
+  tutorial.complete();
   const runId = run.id;
   const receipt = endRun(
     run,

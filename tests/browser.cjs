@@ -157,7 +157,9 @@ const mime = {
     const before = await page.locator(".hud").innerText();
     await page.waitForTimeout(400);
     assert.equal(await page.locator(".hud").innerText(), before);
+    await page.setViewportSize({width:700, height:402});
     await read("danger"); await read("cast");
+    await page.setViewportSize({width:402, height:700});
     await page.locator("#speech-layer .spell-speech").waitFor();
     const clock = await page.locator("#clock").boundingBox();
     assert(clock.x < 40 && clock.y < 60);
@@ -234,6 +236,7 @@ const mime = {
       }
       if (!rejected) throw Error("modified contract accepted");
     }, transfer);
+    await second.close();
     const fresh = await browser.newContext();
     const pair = await Promise.all([fresh.newPage(), fresh.newPage()]);
     await Promise.all(pair.map((p) => p.goto(base)));
@@ -246,6 +249,38 @@ const mime = {
       ),
     );
     assert.notEqual(winners[0], winners[1]);
+    await fresh.close();
+    // Both slots used by older versions may be the only book on the device.
+    // An existing player gets an editable spell and skips the first-run guide.
+    for (const [i, slot] of ["contract", "pending"].entries()) {
+      const legacy = await browser.newContext(), oldTab = await legacy.newPage();
+      await oldTab.goto(base);
+      await oldTab.locator('[data-do="choose"]').waitFor();
+      await oldTab.evaluate(async ({slot, transfer}) => {
+        const db = await new Promise(resolve => {
+          const open = indexedDB.open("mojisu-mahou-v1", 1);
+          open.onsuccess = () => resolve(open.result);
+        });
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction("books","readwrite");
+          tx.objectStore("books").put(JSON.parse(transfer), slot);
+          tx.oncomplete = resolve;
+          tx.onabort = () => reject(tx.error);
+        });
+        localStorage.setItem("mojisu-settings-v1", JSON.stringify({best:0}));
+        db.close();
+      }, {slot, transfer});
+      await oldTab.reload();
+      await oldTab.locator('[data-do="choose"]').click();
+      assert.equal(await oldTab.locator(".tutorial[open]").count(), 0);
+      assert.equal(await oldTab.locator(".lines li").count(), 3);
+      await oldTab.locator('.shelf [data-do="phrase:' + i + '"]').click();
+      await oldTab.locator('[data-do="confirm"]').click();
+      await oldTab.locator('[data-do="seal"]').click();
+      await oldTab.locator('.seal [data-do="start"]:enabled').waitFor();
+      assert.equal(await oldTab.locator(".bookline").count(), 4);
+      await legacy.close();
+    }
     assert.deepEqual(errors, []);
     console.log(
       engine +
