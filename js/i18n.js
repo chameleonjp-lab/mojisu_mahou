@@ -58,23 +58,23 @@ const battleRows = {
   "vi": "Sẵn sàng|Tia đầu|Chọn|Chú ngắn đánh liên tục. Chú dài cần chờ lâu hơn nhưng đánh mạnh hơn và rộng hơn.|Tia sét × {n}|Thêm câu bị làm mờ sẽ vượt quá 60 ký tự.|Chơi lại với thần chú này|Bạn đã gục ngã…|Bạn đã rút lui|Hạ địch|Vượt đợt|Thưởng phá đảo|Máu đã mất|Va chạm|Đòn đánh|Hãy đi cách xa địch cho đến khi tia sét đầu tiên giáng xuống.|Khi địch đến gần, đi sang bên để giữ khoảng cách.|Khi sàn sáng lên, bước ra khỏi dấu.|Cánh Giấy mổ xuống chân bạn. Bước ra khỏi vòng tròn nhỏ.|Quỷ Đèn phun lửa theo đường thẳng. Né sang bên.|Mai Đá quét hình quạt phía trước. Vòng sang bên hoặc ra sau.|Kẻ Rung Chuông thả chuông xuống chân bạn. Ra khỏi vòng tròn lớn.",
   "th": "พร้อมใช้|สายฟ้าครั้งแรก|ยืนยัน|คาถาสั้นโจมตีได้บ่อย คาถายาวต้องรอนานขึ้น แต่แรงกว่าและครอบคลุมพื้นที่กว้างกว่า|สายฟ้า × {n}|หากเพิ่มวลีสีจางจะเกิน 60 ตัวอักษร|เล่นอีกครั้งด้วยคาถาเดิม|คุณล้มลง…|คุณถอยกลับ|ปราบศัตรู|ผ่านระลอก|โบนัสจบเกม|พลังชีวิตที่เสียไป|ชนศัตรู|โดนโจมตี|เดินหนีศัตรูจนกว่าสายฟ้าครั้งแรกจะผ่าลงมา|เมื่อศัตรูเข้ามาใกล้ ให้เดินหลบด้านข้างเพื่อเว้นระยะ|เมื่อพื้นสว่าง ให้เดินออกจากรอยบนพื้น|ปีกกระดาษจิกที่เท้า ให้เดินออกจากวงเล็ก|ภูตโคมไฟพ่นไฟเป็นเส้นตรง ให้หลบไปด้านข้าง|กระดองหินกวาดด้านหน้าเป็นรูปพัด ให้อ้อมไปด้านข้างหรือด้านหลัง|คนสั่นระฆังปล่อยระฆังลงที่เท้า ให้เดินออกจากวงใหญ่",
 };
-const scoringKeys = ["reference", "battleTime", "timeBonus", "penalty"];
+const scoringKeys = ["reference", "battleTime", "timeBonus", "penalty", "spellLength"];
 const scoringRows = {
-  "ja": "理論タイム|戦闘時間|タイム加点|被弾減点",
-  "en": "Ideal time|Battle time|Time bonus|Damage penalty",
-  "es": "Tiempo ideal|Tiempo de combate|Bono de tiempo|Penalización por daño",
-  "pt-BR": "Tempo ideal|Tempo de combate|Bônus de tempo|Desconto por dano",
-  "zh-Hans": "理想时间|战斗用时|时间加分|受伤扣分",
-  "zh-Hant": "理想時間|戰鬥用時|時間加分|受傷扣分",
-  "fr": "Temps idéal|Temps de combat|Bonus de temps|Pénalité de dégâts",
-  "de": "Idealzeit|Kampfzeit|Zeitbonus|Schadensabzug",
-  "ko": "이론 시간|전투 시간|시간 보너스|피해 감점",
-  "ru": "Идеальное время|Время боя|Бонус за время|Штраф за урон",
-  "it": "Tempo ideale|Tempo di battaglia|Bonus tempo|Penalità danni",
-  "id": "Waktu ideal|Waktu bertarung|Bonus waktu|Potongan akibat luka",
-  "tr": "İdeal süre|Savaş süresi|Süre bonusu|Hasar kesintisi",
-  "vi": "Thời gian lý tưởng|Thời gian chiến đấu|Thưởng thời gian|Điểm trừ do sát thương",
-  "th": "เวลาในอุดมคติ|เวลาต่อสู้|โบนัสเวลา|คะแนนที่หักจากความเสียหาย"
+  "ja": "理論タイム|戦闘時間|タイム加点|被弾減点|{n}文字魔法",
+  "en": "Ideal time|Battle time|Time bonus|Damage penalty|{n}-character spell",
+  "es": "Tiempo ideal|Tiempo de combate|Bono de tiempo|Penalización por daño|Hechizo de {n} caracteres",
+  "pt-BR": "Tempo ideal|Tempo de combate|Bônus de tempo|Desconto por dano|Feitiço de {n} caracteres",
+  "zh-Hans": "理想时间|战斗用时|时间加分|受伤扣分|{n}字魔法",
+  "zh-Hant": "理想時間|戰鬥用時|時間加分|受傷扣分|{n}字魔法",
+  "fr": "Temps idéal|Temps de combat|Bonus de temps|Pénalité de dégâts|Sort de {n} caractères",
+  "de": "Idealzeit|Kampfzeit|Zeitbonus|Schadensabzug|{n}-Zeichen-Zauber",
+  "ko": "이론 시간|전투 시간|시간 보너스|피해 감점|{n}글자 마법",
+  "ru": "Идеальное время|Время боя|Бонус за время|Штраф за урон|Знаков в заклинании — {n}",
+  "it": "Tempo ideale|Tempo di battaglia|Bonus tempo|Penalità danni|Incantesimo di {n} caratteri",
+  "id": "Waktu ideal|Waktu bertarung|Bonus waktu|Potongan akibat luka|Mantra {n} karakter",
+  "tr": "İdeal süre|Savaş süresi|Süre bonusu|Hasar kesintisi|{n} karakterlik büyü",
+  "vi": "Thời gian lý tưởng|Thời gian chiến đấu|Thưởng thời gian|Điểm trừ do sát thương|Phép {n} ký tự",
+  "th": "เวลาในอุดมคติ|เวลาต่อสู้|โบนัสเวลา|คะแนนที่หักจากความเสียหาย|คาถา {n} ตัวอักษร"
 };
 export const locales = Object.keys(rows);
 // Values are matched to keys by position, so each row must have exactly as many fields as its keys.

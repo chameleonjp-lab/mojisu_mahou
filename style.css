@@ -872,7 +872,7 @@ td {
 
 /* Keep units, controls and chant fragments together, while allowing whole
    buttons and phrases to move to the next line on smaller screens. */
-.verse-part, .wave-no, .stats b, .dock-stats b, .result-rows dd,
+.verse-part, .stats b, .dock-stats b, .result-rows dd,
 #health > span, #wave, .pagehead button { white-space: nowrap; }
 .verse-part { display: inline-block; }
 .verse-text small { overflow-wrap: anywhere; }
@@ -934,7 +934,7 @@ td {
 }
 .result-summary { min-width: 0; padding-block: .5rem; overflow-wrap: anywhere; }
 .result-summary p, .result-summary h2 { margin: .25em 0; }
-.result-summary .wave-no { letter-spacing: .08em; }
+.result-wave { margin: 0; letter-spacing: .04em; overflow-wrap: break-word; }
 .result-summary h2 { font-size: clamp(34px, 10vw, 82px); line-height: 1.05; }
 .result-summary h2 small { font-size: .45em; }
 .result-summary .result-honor { color: var(--gold); font: 700 clamp(26px, 7.2vw, 50px)/1.22 var(--rune); }
