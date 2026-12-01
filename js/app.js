@@ -826,7 +826,7 @@ document.addEventListener("click", async (e) => {
       ((h) => '<article class="paper rules"><h3>' + h.goalTitle + '</h3><p>' + h.goal +
         '</p><h3>' + h.stepsTitle + '</h3><ol>' + [h.step1, h.step2, h.step3].map(v => '<li>' + v + '</li>').join("") +
         '</ol><h3>' + h.controls + '</h3><p>' + tutorialText(lang).move.split("|")[1] +
-        '</p><h3>' + h.tipsTitle + '</h3><ul>' + [h.tip1, h.tip2].map(v => '<li>' + v + '</li>').join("") +
+        '</p><p>' + h.keys.replace("{settings}", t.settings) + '</p><h3>' + h.tipsTitle + '</h3><ul>' + [h.tip1, h.tip2].map(v => '<li>' + v + '</li>').join("") +
         '</ul><h3>' + h.enemies + '</h3><ul>' + [t.bird, t.fire, t.stone, t.bell].map(v => '<li>' + v + '</li>').join("") +
         '</ul><p>' + h.boss + '</p><h3>' + t.score + '</h3><p>' + h.score + '</p></article>')(helpText(lang)),
     );
