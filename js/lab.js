@@ -3,8 +3,9 @@ export const slug = "mojisu_mahou",
 const host = "https://mlpnjgezrnhdxsxolyzj.supabase.co/rest/v1/",
   apikey = "sb_publishable_drzcy0v97knU6FgjqSgBHw_0A9XPdFM";
 const prefix = "mojisu-lab:v1:",
-  busy = new Set();
-let active = false,
+  lastActiveKey = "mojisu-last-active",
+  deliveries = new Map();
+let active = null,
   checking = null;
 async function request(path, body) {
   const controller = new AbortController(),
@@ -31,7 +32,9 @@ export function cloudMode() {
     )
       .then((data) => {
         active = data.some((row) => row.game_slug === slug);
-        if (active) flush();
+        try {
+          localStorage.setItem(lastActiveKey, String(active));
+        } catch {}
         return active;
       })
       .catch((error) => {
@@ -53,9 +56,16 @@ function session(item) {
     p_client_version: "mojisu-v1",
   });
 }
-async function deliver(key) {
-  if (!active || busy.has(key)) return false;
-  busy.add(key);
+function deliver(key) {
+  if (!deliveries.has(key)) {
+    deliveries.set(
+      key,
+      sendStored(key).finally(() => deliveries.delete(key)),
+    );
+  }
+  return deliveries.get(key);
+}
+async function sendStored(key) {
   try {
     const item = JSON.parse(localStorage.getItem(key));
     if (!item) return;
@@ -92,10 +102,12 @@ async function deliver(key) {
       if (!Array.isArray(receipt) || !receipt[0]?.accepted) return;
     }
     localStorage.removeItem(key);
+    if (item.kind === "result") {
+      dispatchEvent(new CustomEvent("mojisu-score-sent", { detail: item.id }));
+    }
     return true;
   } catch {
-  } finally {
-    busy.delete(key);
+    return false;
   }
 }
 function flush() {
@@ -106,23 +118,25 @@ function flush() {
 }
 async function queue(item) {
   if (!location.href.startsWith(canonical)) return "local";
-  // Keep the immutable ID through timeouts. Never count preview runs retroactively.
-  let enabled;
-  try {
-    enabled = await cloudMode();
-    localStorage.setItem("mojisu-last-active", String(enabled));
-  } catch {
-    try {
-      enabled = localStorage.getItem("mojisu-last-active") === "true";
-    } catch {}
-  }
-  if (!enabled) return "local";
   const key = prefix + item.kind + ":" + item.id;
   try {
+    // A previously enabled game can save synchronously, even while a new
+    // catalog check is pending or the user is about to close the tab.
+    const previouslyActive =
+      active ?? localStorage.getItem(lastActiveKey) === "true";
+    if (!previouslyActive && !(await cloudMode())) return "local";
     localStorage.setItem(key, JSON.stringify(item));
-    return (await deliver(key)) ? "sent" : "pending";
   } catch {
     return "unavailable";
+  }
+  try {
+    if (!(await cloudMode())) {
+      localStorage.removeItem(key);
+      return "local";
+    }
+    return (await deliver(key)) ? "sent" : "pending";
+  } catch {
+    return "pending";
   }
 }
 export function beginRun(name) {
@@ -140,7 +154,7 @@ export function endRun(run, score, wave, outcome) {
     : Promise.resolve("local");
 }
 export async function rankings(offset = 0, limit = 30) {
-  if (!active) throw Error("unavailable");
+  if (!(await cloudMode())) throw Error("unavailable");
   return request("rpc/lab_ranking_page_v1", {
     p_game_slug: slug,
     p_tab: "best",

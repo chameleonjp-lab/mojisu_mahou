@@ -68,6 +68,17 @@ const mime = {
         .click();
     await page.goto(base);
     await act("edit");
+    for (const i of [3, 4, 9, 10, 11]) await act("phrase:" + i);
+    const tooLong = page.locator('.shelf [data-do="phrase:6"]');
+    assert(await tooLong.isDisabled());
+    assert(
+      (await tooLong.innerText()).includes(
+        "65文字になり、上限の60文字を超えます",
+      ),
+    );
+    await act("phrase:3");
+    assert(await tooLong.isEnabled());
+    for (const i of [4, 9, 10, 11]) await act("phrase:" + i);
     for (const i of [2, 3, 4]) await act("phrase:" + i);
     assert((await page.locator(".stats").innerText()).includes("156"));
     await act("up:1");
@@ -75,8 +86,29 @@ const mime = {
     await act("confirm");
     await act("edit");
     await act("confirm");
+    // Capture the first rendered state, before Playwright waits for animations.
+    await page.evaluate(() => {
+      const observer = new MutationObserver(() => {
+        const start = document.querySelector('.seal [data-do="start"]');
+        if (!start) return;
+        window.startLockedDuringReveal = start.disabled;
+        observer.disconnect();
+      });
+      observer.observe(document.querySelector("#app"), {
+        childList: true,
+        subtree: true,
+      });
+    });
     await act("seal");
-    await page.locator('[data-do="start"]').waitFor();
+    await page.locator('.seal [data-do="start"]:enabled').waitFor();
+    assert(await page.evaluate(() => window.startLockedDuringReveal));
+    assert.equal(
+      await page
+        .locator(".seal .bookline")
+        .last()
+        .evaluate((line) => getComputedStyle(line).opacity),
+      "1",
+    );
     const transfer = await page.evaluate(async () =>
       JSON.stringify(await (await import("./js/contract.js")).readContract()),
     );
@@ -112,9 +144,23 @@ const mime = {
     await act("lang");
     await act("locale:en");
     assert((await page.locator("h1").innerText()).includes("Spellweaver"));
-    const second = await browser.newContext(),
+    const second = await browser.newContext({ reducedMotion: "reduce" }),
       tab = await second.newPage();
     await tab.goto(base);
+    await tab.locator('[data-do="settings"]').click();
+    await tab.locator("#import").setInputFiles({
+      name: "book.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(transfer),
+    });
+    await tab.locator('.seal [data-do="start"]:enabled').waitFor();
+    assert.equal(
+      await tab
+        .locator(".bookline")
+        .last()
+        .evaluate((line) => line.getAnimations().length),
+      0,
+    );
     await tab.evaluate(async (data) => {
       const c = await import("./js/contract.js");
       const record = await c.restore(data);

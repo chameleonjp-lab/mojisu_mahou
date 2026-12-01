@@ -232,6 +232,13 @@ select {
   grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
   gap: 6px;
 }
+.shelf button:disabled {
+  flex-wrap: wrap;
+  opacity: 0.8;
+}
+.shelf .limit-reason {
+  flex-basis: 100%;
+}
 .shelf button {
   display: flex;
   justify-content: space-between;

@@ -202,11 +202,23 @@ function verse(id) {
     "</span>"
   );
 }
-function available(id) {
-  return (
-    ids.includes(id) ||
-    (ids.length < 6 &&
-      ids.reduce((a, i) => a + phrases[i].length, 0) + phrases[id].length <= 60)
+function phraseChoice(id, length) {
+  const selected = ids.includes(id);
+  const total = length + phrases[id].length;
+  let reason = "";
+  if (!selected) {
+    if (total > 60) reason = t.overLength.replace("{n}", total);
+    else if (ids.length >= 6) reason = t.fullBook;
+  }
+  return btn(
+    "phrase:" + id,
+    verse(id) +
+      " <small>" +
+      phrases[id].length +
+      "</small>" +
+      (reason ? '<small class="limit-reason">' + reason + "</small>" : ""),
+    selected ? "selected" : "",
+    (reason ? "disabled " : "") + 'aria-pressed="' + selected + '"',
   );
 }
 function edit() {
@@ -221,19 +233,7 @@ function edit() {
     "edit",
     t.choose,
     '<article class="paper"><div class="shelf">' +
-      phrases
-        .map((_, i) =>
-          btn(
-            "phrase:" + i,
-            verse(i) + " <small>" + phrases[i].length + "</small>",
-            ids.includes(i) ? "selected" : "",
-            (!available(i) ? "disabled " : "") +
-              'aria-pressed="' +
-              ids.includes(i) +
-              '"',
-          ),
-        )
-        .join("") +
+      phrases.map((_, i) => phraseChoice(i, b?.length || 0)).join("") +
       '</div><ol class="lines">' +
       ids
         .map(
@@ -288,13 +288,26 @@ function book(mode = "book") {
       t.backup +
       '</p><div class="actions">' +
       (final
-        ? btn("seal", t.confirm, "primary") + btn("edit", t.back)
-        : btn("start", t.go, "primary")) +
+        ? btn("seal", t.confirm, "primary") +
+          btn(pending ? "home" : "edit", t.back)
+        : btn("start", t.go, "primary", mode === "done" ? "disabled" : "")) +
       '</div><p role="status">' +
       esc(notice) +
       "</p></article>",
-    final ? "edit" : "home",
+    final && !pending ? "edit" : "home",
   );
+  if (mode === "done") {
+    const startButton = app.querySelector('[data-do="start"]');
+    const backButton = app.querySelector('[data-do="home"]');
+    backButton.disabled = true;
+    const lastLine = app.querySelectorAll(".seal .bookline")[data.length - 1];
+    Promise.allSettled(
+      lastLine.getAnimations().map((animation) => animation.finished),
+    ).then(() => {
+      startButton.disabled = false;
+      backButton.disabled = false;
+    });
+  }
 }
 function options() {
   page(
@@ -343,7 +356,7 @@ function options() {
   if (!matchMedia("(pointer:fine)").matches) $("keys").hidden = true;
 }
 async function showRanking(container, offset, limit) {
-  const seq = viewRequest;
+  const seq = ++viewRequest;
   container.textContent = "…";
   try {
     const list = await rankings(offset, limit);
@@ -376,8 +389,24 @@ async function showRanking(container, offset, limit) {
 }
 function rank(offset = 0) {
   page("rank", t.rank, '<div id="ranklist" class="panel"></div>');
+  $("ranklist").dataset.offset = offset;
   void showRanking($("ranklist"), offset, 500);
 }
+function refreshRanking() {
+  if (screen === "result") void showRanking($("top"), 0, 30);
+  if (screen === "rank") {
+    const list = $("ranklist");
+    void showRanking(list, Number(list.dataset.offset), 500);
+  }
+}
+addEventListener("mojisu-score-sent", (event) => {
+  const status = $("receipt");
+  if (screen === "result" && status.dataset.run === event.detail) {
+    status.textContent = "✓ " + t.score;
+  }
+  refreshRanking();
+});
+addEventListener("online", refreshRanking);
 function resetInput() {
   pressed.clear();
   axis = [0, 0];
@@ -523,6 +552,7 @@ function resume() {
 }
 function finish() {
   if (!run) return;
+  const runId = run.id;
   const receipt = endRun(
     run,
     game.score,
@@ -562,10 +592,11 @@ function finish() {
       ' · 30</h3><div id="receipt" role="status"></div><div id="top"></div></div>',
   );
   const status = $("receipt");
+  status.dataset.run = runId;
   receipt.then((v) => {
-    if (v === "sent") status.textContent = "✓ " + t.score;
-    else if (v === "pending" || v === "unavailable")
-      status.textContent = t.wait;
+    if (!status.isConnected || status.textContent) return;
+    if (v === "pending") status.textContent = t.scorePending;
+    if (v === "unavailable") status.textContent = t.wait;
   });
   void showRanking($("top"), 0, 30);
 }
@@ -690,8 +721,8 @@ document.addEventListener("change", async (e) => {
       record = await restore(await f.text());
       notice = "";
       book("done");
-    } catch {
-      notice = t.savefail;
+    } catch (error) {
+      notice = error.message === "occupied" ? t.occupied : t.savefail;
       options();
     } finally {
       busy = false;
@@ -795,9 +826,7 @@ try {
   readFailed = true;
   notice = t.savefail;
 }
-void connect().then(() => {
-  if (location.hash === "#ranking" && screen === "rank") rank();
-});
+void connect();
 if (location.hash === "#ranking") rank();
 else home();
 if ("serviceWorker" in navigator)

@@ -61,19 +61,48 @@ export async function readContract() {
   if (row) await verify(row);
   return row || null;
 }
-async function first(record, slot = "contract") {
-  await verify(record);
+function sameBook(a, b) {
+  return (
+    a.key === b.key &&
+    a.ids.length === b.ids.length &&
+    a.ids.every((id, i) => id === b.ids[i])
+  );
+}
+
+// Both slots must be inspected in the same transaction, including for local imports.
+async function claimBook(candidate, stage, restoring) {
   const d = await db();
   return new Promise((resolve, reject) => {
-    const tx = d.transaction("books", "readwrite"),
-      store = tx.objectStore("books"),
-      r = store.get(slot);
-    let winner;
-    r.onsuccess = () => {
-      winner = r.result || record;
-      if (!r.result) store.add(record, slot);
+    const tx = d.transaction("books", "readwrite");
+    const books = tx.objectStore("books");
+    const confirmed = books.get("contract");
+    const pending = books.get("pending");
+    let result;
+    pending.onsuccess = () => {
+      const book = confirmed.result || pending.result || candidate;
+      if (restoring && !sameBook(book, candidate)) {
+        reject(Error("occupied"));
+        return;
+      }
+      if (confirmed.result) {
+        result = { book, confirmed: true };
+        return;
+      }
+      if (stage === "reserve") {
+        if (!pending.result) books.add(book, "pending");
+        result = { book, confirmed: false };
+        return;
+      }
+      // A previous request may have reached the server before its response was lost.
+      if (pending.result && stage === "local") {
+        reject(Error("offline"));
+        return;
+      }
+      books.add(candidate, "contract");
+      if (pending.result) books.delete("pending");
+      result = { book: candidate, confirmed: true };
     };
-    tx.oncomplete = () => resolve(winner);
+    tx.oncomplete = () => resolve(result);
     tx.onabort = () => reject(tx.error);
   });
 }
@@ -92,11 +121,19 @@ export async function seal(ids) {
 }
 // The canonical release requires the server receipt for a new contract.
 // Local preview remains playable without contacting a production account.
-async function register(candidate) {
+async function register(candidate, restoring = false) {
   const existing = await readContract();
-  if (existing) return existing;
-  if (!(await cloudMode())) return first(candidate);
-  const proposed = await first(candidate, "pending");
+  if (existing) {
+    if (restoring && !sameBook(existing, candidate)) throw Error("occupied");
+    return existing;
+  }
+  const online = await cloudMode();
+  const { book: proposed, confirmed } = await claimBook(
+    candidate,
+    online ? "reserve" : "local",
+    restoring,
+  );
+  if (confirmed) return proposed;
   const response = await fetch(
     "https://mlpnjgezrnhdxsxolyzj.supabase.co/functions/v1/mojisu-contract",
     {
@@ -110,8 +147,8 @@ async function register(candidate) {
   if (!response.ok) throw Error("offline");
   const saved = await response.json();
   await verify(saved);
-  if (saved.key !== proposed.key) throw Error("identity");
-  return first(saved);
+  if (!sameBook(saved, proposed)) throw Error("identity");
+  return (await claimBook(saved, "confirm", true)).book;
 }
 export async function pendingContract() {
   const d = await db();
@@ -125,7 +162,5 @@ export async function restore(json) {
   if (json.length > 3000) throw Error("invalid");
   const record = JSON.parse(json);
   await verify(record);
-  const winner = await register(record);
-  if (winner.key !== record.key) throw Error("occupied");
-  return winner;
+  return register(record, true);
 }
