@@ -77,6 +77,26 @@ function makeClockCircle() {
   hub.position.z = .026; dial.add(hub);
   return { dial, minute, hour };
 }
+// One reusable portal opens in the same plane from which the enemy emerges.
+function makeWarpGate() {
+  const root = new T.Group();
+  const disk = new T.Mesh(new T.CircleGeometry(1, 32),
+    new T.MeshBasicMaterial({ color: 0x3a2158, transparent: true, opacity: .8, side: T.DoubleSide }));
+  const rim = new T.Mesh(new T.RingGeometry(.87, 1, 40),
+    new T.MeshBasicMaterial({ color: 0xcfa4ff, side: T.DoubleSide }));
+  rim.position.z = .018;
+  const runes = new T.Group();
+  const shard = new T.CircleGeometry(.12, 4);
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3;
+    const mark = new T.Mesh(shard, rim.material);
+    mark.position.set(Math.cos(a) * .71, Math.sin(a) * .71, .03);
+    runes.add(mark);
+  }
+  root.add(disk, rim, runes);
+  root.visible = false;
+  return { root, runes };
+}
 export function makeWorld(canvas) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -144,6 +164,8 @@ export function makeWorld(canvas) {
   const clock = makeClockCircle();
   scene.add(clock.dial);
   let clockRise = 1;
+  const gate = makeWarpGate();
+  scene.add(gate.root);
   const actors = new Map();
   const effects = createEffects(scene);
   const projected = new T.Vector3(), muzzle = new T.Vector3();
@@ -187,7 +209,26 @@ export function makeWorld(canvas) {
     const gap = Math.max(0, Math.abs(targetX-center) - base*aspect*.67);
     const desired = center + Math.sign(targetX-center)*gap*.62;
     cameraX = cameraX === null ? desired : cameraX + (desired-cameraX)*(1-Math.exp(-dt*6));
-    const halfWidth = Math.max(base*aspect, Math.abs(targetX-cameraX)+.95, Math.abs(g.player.x-cameraX)+.85);
+    let halfWidth = Math.max(base*aspect, Math.abs(targetX-cameraX)+.95, Math.abs(g.player.x-cameraX)+.85);
+    const zCentre = g.player.z * .74 - 1.35;
+    function keepVisible(x, height, z, sideMargin) {
+      const vertical = Math.abs((height - .25) * .85 - (z - zCentre) * .53);
+      halfWidth = Math.max(halfWidth, (Math.abs(x - cameraX) + .9) / sideMargin,
+        (vertical + .75) * aspect / .70);
+    }
+    gate.root.visible = Boolean(g.gate && g.phase === "fight");
+    if (gate.root.visible) {
+      const { x, z, opensAt } = g.gate;
+      const age = (g.time - opensAt) / 1000;
+      gate.root.position.set(x, 1.08, z);
+      const scale = calm ? 1 : .65 + .35 * Math.min(1, age * 4);
+      gate.root.scale.set(.83 * scale, 1.08 * scale, 1);
+      gate.runes.rotation.z = calm ? 0 : age * 2;
+      keepVisible(x, 1.08, z, .92);
+    }
+    for (const e of g.enemies) {
+      if (e.type === "M" || e.type === "Z") keepVisible(e.x, 4, e.z, .78);
+    }
     const size = halfWidth / aspect;
     camera.left = -halfWidth;
     camera.right = halfWidth;
@@ -197,6 +238,7 @@ export function makeWorld(canvas) {
     const x = cameraX, z = g.player.z * .74;
     camera.position.set(x, 11, z + 16);
     camera.lookAt(x, 0.25, z - 1.35);
+    if (gate.root.visible) gate.root.rotation.y = Math.atan2(x - gate.root.position.x, z + 16 - gate.root.position.z);
     player.position.set(g.player.x, 0, g.player.z);
     const moving = g.phase === "fight" && g.chantRate === 1;
     clock.dial.visible = g.phase === "fight" && g.chantRate === 2;
@@ -257,10 +299,15 @@ export function makeWorld(canvas) {
     for (const { model } of actors.values()) scene.remove(model);
     actors.clear();
     effects.reset();
+    gate.root.visible = false;
     framingTarget = cameraX = null; linger = 0;
     player.rotation.y = 0;
     playerHurt = playerCast = 0;
     clockRise = 1;
   }
-  return { render, project, reset };
+  function bossHead(e) {
+    const p = actors.get(e.id).model.position;
+    return project(p.x, e.type === "M" ? 3.85 : 3.98, p.z);
+  }
+  return { render, project, bossHead, reset };
 }

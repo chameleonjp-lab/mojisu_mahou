@@ -61,7 +61,7 @@ const mime = {
       }),
       page = await context.newPage(),
       errors = [];
-    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("pageerror", (e) => { errors.push(e.message); console.error(e); });
     page.on("console", message => {
       if (message.type() === "error" && /shader|WebGLProgram/i.test(message.text()))
         errors.push(message.text());
@@ -194,7 +194,9 @@ const mime = {
     await page.locator("#speed").waitFor();
     await page.locator("#remaining").getByText("発動待ち", {exact:true}).waitFor();
     await page.locator("#wave-clear").waitFor({timeout:60000});
-    await page.locator("#wave").getByText("WAVE 2 / 10", {exact:true}).waitFor();
+    await page.locator("#wave").getByText("WAVE 2 / 10", {exact:true}).waitFor().catch(async error => {
+      throw new Error(error.message + "\n" + (await page.locator("body").innerText()), {cause:error});
+    });
 
     if (!(await page.locator('[data-do="resume"]').isVisible()))
       await page.locator("#pause").click();
@@ -267,7 +269,7 @@ const mime = {
       if (!rejected) throw Error("modified contract accepted");
     }, transfer);
     await second.close();
-    // In normal play the first area attack lands before the first contact.
+    // A long chant allows an enemy attack, a full second of healing, then contact.
     // Record the border at the actual frame of each hit, even when a lesson opens.
     const training = await browser.newContext({viewport:{width:402,height:700}, locale:"ja-JP"});
     const pupil = await training.newPage();
@@ -290,7 +292,7 @@ const mime = {
     }
     await tap("home");
     await tap("choose"); await advanceGuide("choose");
-    for (const id of [2,3,4]) await tap("phrase:" + id);
+    for (const id of [2,3,6,7,8,10]) await tap("phrase:" + id);
     await tap("confirm"); await advanceGuide("confirm"); await tap("seal");
     await pupil.evaluate(() => {
       const edge = document.querySelector("#hit-edge");
@@ -307,14 +309,19 @@ const mime = {
     await tap("start"); await advanceGuide("move"); await advanceGuide("danger");
     await pupil.locator('.tutorial[open][data-step="contact"]').waitFor();
     const cues = await pupil.evaluate(() => window.hitCues);
-    assert.deepEqual(cues.map(cue => cue.hp), [92,88]);
+    assert.deepEqual(cues.map(cue => cue.hp), [92,89]);
     assert(cues.every(cue => cue.effect === "edge-fade" && cue.bar && cue.center === "rgba(0, 0, 0, 0)"));
     await pupil.locator("#hit-edge").waitFor({state:"hidden"});
     await advanceGuide("contact");
     await pupil.locator("#pause").click(); await tap("retire?"); await tap("retire");
     const damageRows = await pupil.locator(".result-rows").nth(1).innerText();
+    const pointRows = await pupil.locator(".result-rows").first().innerText();
+    assert(pointRows.includes("−120") && pointRows.includes("5:07.50"));
     assert(damageRows.includes("4 HP · 33%") && damageRows.includes("8 HP · 67%"));
     await training.close();
+    const visual = await browser.newPage();
+    await require("./support/battle-view.cjs")(visual, base);
+    await visual.close();
     const fresh = await browser.newContext();
     const pair = await Promise.all([fresh.newPage(), fresh.newPage()]);
     await Promise.all(pair.map((p) => p.goto(base)));

@@ -58,12 +58,31 @@ const battleRows = {
   "vi": "Sẵn sàng|Tia đầu|Chọn|Chú ngắn đánh liên tục. Chú dài cần chờ lâu hơn nhưng đánh mạnh hơn và rộng hơn.|Một tia sét mảnh|Sét phân nhánh|Hai tia sét hội tụ|Trụ sét vây quanh|Thêm câu bị làm mờ sẽ vượt quá 60 ký tự.|Chơi lại với thần chú này|Bạn đã gục ngã…|Bạn đã rút lui|Hạ địch|Vượt đợt|Thưởng phá đảo|Máu đã mất|Va chạm|Đòn đánh|Hãy đi cách xa địch cho đến khi tia sét đầu tiên giáng xuống.|Khi địch đến gần, đi sang bên để giữ khoảng cách.|Khi sàn sáng lên, bước ra khỏi dấu.|Cánh Giấy mổ xuống chân bạn. Bước ra khỏi vòng tròn nhỏ.|Quỷ Đèn phun lửa theo đường thẳng. Né sang bên.|Mai Đá quét hình quạt phía trước. Vòng sang bên hoặc ra sau.|Kẻ Rung Chuông thả chuông xuống chân bạn. Ra khỏi vòng tròn lớn.",
   "th": "พร้อมใช้|สายฟ้าครั้งแรก|ยืนยัน|คาถาสั้นโจมตีได้บ่อย คาถายาวต้องรอนานขึ้น แต่แรงกว่าและครอบคลุมพื้นที่กว้างกว่า|สายฟ้าเส้นเล็กหนึ่งสาย|สายฟ้าแตกแขนง|สายฟ้าสองสายบรรจบกัน|เสาสายฟ้าล้อมรอบ|หากเพิ่มวลีสีจางจะเกิน 60 ตัวอักษร|เล่นอีกครั้งด้วยคาถาเดิม|คุณล้มลง…|คุณถอยกลับ|ปราบศัตรู|ผ่านระลอก|โบนัสจบเกม|พลังชีวิตที่เสียไป|ชนศัตรู|โดนโจมตี|เดินหนีศัตรูจนกว่าสายฟ้าครั้งแรกจะผ่าลงมา|เมื่อศัตรูเข้ามาใกล้ ให้เดินหลบด้านข้างเพื่อเว้นระยะ|เมื่อพื้นสว่าง ให้เดินออกจากรอยบนพื้น|ปีกกระดาษจิกที่เท้า ให้เดินออกจากวงเล็ก|ภูตโคมไฟพ่นไฟเป็นเส้นตรง ให้หลบไปด้านข้าง|กระดองหินกวาดด้านหน้าเป็นรูปพัด ให้อ้อมไปด้านข้างหรือด้านหลัง|คนสั่นระฆังปล่อยระฆังลงที่เท้า ให้เดินออกจากวงใหญ่"
 };
+const scoringKeys = ["reference", "battleTime", "timeBonus", "penalty", "scoreRule"];
+const scoringRows = {
+  "ja": "理論タイム|戦闘時間|タイム加点|被弾減点|全10ウェーブをクリアすると、選んだ文字数の理論タイムに近いほど最大3,000点が入ります。理論タイムは静止し、毎回すべての出現中の敵に当てた場合です。被弾は失った1 HPにつき10点減り、回復しても減点は残ります。",
+  "en": "Ideal time|Battle time|Time bonus|Damage penalty|Clear all ten waves to earn up to 3,000 points against your chant’s ideal time. The reference assumes standing still and hitting every active enemy with every cast. Each HP lost costs 10 points even if healed.",
+  "es": "Tiempo ideal|Tiempo de combate|Bono de tiempo|Penalización por daño|Supera las diez oleadas para ganar hasta 3000 puntos según el tiempo ideal de tu conjuro. Se calcula sin moverse y alcanzando a todos los enemigos presentes en cada ataque. Cada punto de vida perdido resta 10 puntos, aunque lo recuperes.",
+  "pt-BR": "Tempo ideal|Tempo de combate|Bônus de tempo|Desconto por dano|Conclua as dez ondas para ganhar até 3.000 pontos conforme o tempo ideal do seu canto. O cálculo supõe ficar parado e atingir todos os inimigos presentes a cada ataque. Cada ponto de vida perdido desconta 10 pontos, mesmo após a cura.",
+  "zh-Hans": "理想时间|战斗用时|时间加分|受伤扣分|通关十波后，根据所选咒语的理想时间最多可得3000分。计算时假设全程静止，每次都击中所有在场敌人。每损失1点体力扣10分，恢复后仍计入扣分。",
+  "zh-Hant": "理想時間|戰鬥用時|時間加分|受傷扣分|通過十波後，根據所選咒語的理想時間最多可得3000分。計算時假設全程靜止，每次都擊中所有在場敵人。每損失1點體力扣10分，恢復後仍計入扣分。",
+  "fr": "Temps idéal|Temps de combat|Bonus de temps|Pénalité de dégâts|Terminez les dix vagues pour gagner jusqu’à 3 000 points selon le temps idéal du sort. Le calcul suppose que vous restez immobile et touchez tous les ennemis présents à chaque éclair. Chaque PV perdu coûte 10 points, même après un soin.",
+  "de": "Idealzeit|Kampfzeit|Zeitbonus|Schadensabzug|Schließe alle zehn Wellen ab und erhalte je nach Idealzeit des Spruchs bis zu 3.000 Punkte. Die Rechnung setzt voraus, dass du stillstehst und jedes Mal alle anwesenden Gegner triffst. Jeder verlorene LP kostet auch nach Heilung 10 Punkte.",
+  "ko": "이론 시간|전투 시간|시간 보너스|피해 감점|열 웨이브를 모두 깨면 주문 길이별 이론 시간에 따라 최대 3,000점을 얻어요. 이론 시간은 가만히 서서 매번 등장한 적 전부를 맞혔을 때의 시간이에요. 잃은 체력 1당 10점이 깎이며 회복해도 감점은 남아요.",
+  "ru": "Идеальное время|Время боя|Бонус за время|Штраф за урон|Пройдите десять волн и получите до 3000 очков в зависимости от идеального времени заклинания. В расчёте маг стоит на месте и каждым ударом поражает всех появившихся врагов. Каждая потерянная единица здоровья стоит 10 очков даже после лечения.",
+  "it": "Tempo ideale|Tempo di battaglia|Bonus tempo|Penalità danni|Supera tutte le dieci ondate per ottenere fino a 3000 punti in base al tempo ideale della formula. Il calcolo presuppone di restare fermi e colpire ogni volta tutti i nemici presenti. Ogni punto vita perso costa 10 punti anche dopo una cura.",
+  "id": "Waktu ideal|Waktu bertarung|Bonus waktu|Potongan akibat luka|Tuntaskan sepuluh gelombang untuk meraih hingga 3.000 poin berdasarkan waktu ideal mantra. Perhitungannya mengasumsikan kamu diam dan setiap serangan mengenai semua musuh yang sudah muncul. Tiap 1 HP yang hilang memotong 10 poin meski pulih.",
+  "tr": "İdeal süre|Savaş süresi|Süre bonusu|Hasar kesintisi|On dalgayı da bitirince büyünün ideal süresine göre en fazla 3.000 puan kazanırsın. Hesapta hareketsiz durduğun ve her atışta sahadaki tüm düşmanları vurduğun varsayılır. Kaybedilen her can, iyileşsen de 10 puan götürür.",
+  "vi": "Thời gian lý tưởng|Thời gian chiến đấu|Thưởng thời gian|Điểm trừ do sát thương|Vượt cả mười đợt để nhận tối đa 3.000 điểm theo thời gian lý tưởng của câu chú. Phép tính giả định bạn đứng yên và mỗi đòn đều trúng mọi kẻ địch đang có mặt. Mỗi HP mất đi bị trừ 10 điểm kể cả khi đã hồi máu.",
+  "th": "เวลาในอุดมคติ|เวลาต่อสู้|โบนัสเวลา|คะแนนที่หักจากความเสียหาย|ผ่านทั้งสิบระลอกเพื่อรับโบนัสสูงสุด 3,000 คะแนนตามเวลาในอุดมคติของคาถา โดยสมมติว่ายืนอยู่กับที่และโจมตีโดนศัตรูทุกตัวที่ปรากฏในแต่ละครั้ง ทุก 1 HP ที่เสียไปจะหัก 10 คะแนน แม้จะฟื้นพลังแล้วก็ตาม"
+};
 export const locales = Object.keys(rows);
 export function strings(locale) {
   const values = (rows[locale] || rows.ja).split("|");
   const [chantPhrases, chantOrder, chantHint] = grimoire[locale] || grimoire.ja;
   const battleValues = (battleRows[locale] || battleRows.ja).split("|");
-  return { ...Object.fromEntries(battleKeys.map((key, i) => [key, battleValues[i]])), ...Object.fromEntries(keys.map((key, i) => [key, values[i]])), chantPhrases, chantOrder, chantHint };
+  const scoring = (scoringRows[locale] || scoringRows.ja).split("|");
+  return { ...Object.fromEntries(scoringKeys.map((key, i) => [key, scoring[i]])), ...Object.fromEntries(battleKeys.map((key, i) => [key, battleValues[i]])), ...Object.fromEntries(keys.map((key, i) => [key, values[i]])), chantPhrases, chantOrder, chantHint };
 }
 export function detect(language) {
   if (/^zh-(TW|HK|MO|Hant)/i.test(language)) return "zh-Hant";

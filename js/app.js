@@ -7,7 +7,7 @@ import {
   spell,
   stepBattle,
   waves,
-  types,
+  referenceTime,
 } from "./battle.mjs";
 import { createScore } from "./score.js";
 import { createBattleLabels } from "./battle-labels.js";
@@ -239,6 +239,10 @@ function home() {
     "</nav></div>";
   showStage("home");
 }
+function duration(ms) {
+  const minutes = Math.floor(ms / 60000);
+  return minutes + ":" + (ms % 60000 / 1000).toFixed(2).padStart(5, "0");
+}
 function stats(b) {
   return (
     '<div class="stats">' +
@@ -248,6 +252,7 @@ function stats(b) {
       [t.interval, b ? b.interval / 1000 + " s" : "—"],
       [t.power, b?.damage || "—"],
       [t.area, b ? b.length + " m²" : "—"],
+      [t.reference, b ? duration(referenceTime(b)) : "—"],
     ]
       .map(([k, v]) => "<div><small>" + k + "</small><b>" + v + "</b></div>")
       .join("") +
@@ -574,17 +579,10 @@ function hud() {
     return;
   }
   const type = game.wave === 5 ? "M" : "Z";
-  const max = types[type][0], count = waves[game.wave - 1].length;
-  const hp = game.enemies.reduce((sum, e) => sum + e.hp, (count - game.spawn) * max);
-  if (!label.firstElementChild || label.dataset.wave !== String(game.wave)) {
+  if (!label.hasChildNodes() || label.dataset.wave !== String(game.wave)) {
     label.dataset.wave = String(game.wave);
     label.textContent = lang === "ja" ? (type === "M" ? "鐘の番人" : "蝕の司祭") : "BOSS";
-    const bar = document.createElement("span");
-    bar.className = "bossbar";
-    bar.append(document.createElement("i"));
-    label.append(bar);
   }
-  label.querySelector("i").style.width = 100 * hp / (max * count) + "%";
 }
 function loop(ts) {
   if (screen !== "battle" || tutorial.active) return;
@@ -709,6 +707,8 @@ function result() {
       btn("retry", t.retry, "primary") + btn("choose", t.choose) + shareResult() + btn("home", t.home) + btn("rank", t.rank) +
       '</div><h3>' + t.score + '</h3>' +
       rows([[t.kills, game.points.kills], [t.wavePoints, game.points.waves], [t.clearPoints, game.points.clear],
+        [t.timeBonus, game.points.time], [t.penalty, "−" + game.damagePenalty],
+        [t.battleTime, duration(game.battleMs)], [t.reference, duration(referenceTime(game.book))],
         [t.casts, game.casts], [t.multi, game.multi], [t.best, settings.best]]) +
       '<h3>' + t.healthLost + '</h3>' + rows([
         [t.contact, contact + ' HP · ' + contactPercent + '%'],
@@ -807,7 +807,7 @@ document.addEventListener("click", async (e) => {
       '<article class="paper rules"><h3>' + t.choose + '</h3><p>' + t.tradeoff +
       '</p><p>' + t.move + '</p><p>' + tutorialText(lang).contact.split("|")[1] + '</p><h3>' + t.attack +
       '</h3><ul>' + [t.bird, t.fire, t.stone, t.bell].map(v => '<li>' + v + '</li>').join("") +
-      '</ul><p>WAVE 5 / 10 · BOSS</p></article>',
+      '</ul><p>WAVE 5 / 10 · BOSS</p><h3>' + t.score + '</h3><p>' + t.scoreRule + '</p></article>',
     );
   else if (a === "settings") options();
   else if (a === "rank") rank(i || 0);

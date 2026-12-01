@@ -404,19 +404,16 @@ td {
   text-align: center;
   font-weight: 700;
 }
-.bossbar {
-  display: block;
-  width: 40%;
-  max-width: 200px;
-  margin: 3px auto;
-  height: 5px;
-  background: #432b3a;
+#boss-layer {
+  position: absolute; inset: 0; z-index: 2; pointer-events: none;
 }
-.bossbar i {
-  height: 100%;
-  display: block;
-  background: #ffad7d;
+.boss-hp {
+  position: absolute; width: 70px; box-sizing: border-box; transform: translate(-50%, -100%);
+  text-align: center; color: #fff3d9; background: #2b2036;
+  border: 1px solid #dbb384; border-radius: 4px; overflow: hidden;
+  font: bold 12px/15px system-ui, sans-serif; font-variant-numeric: tabular-nums;
 }
+.boss-hp i { display: block; height: 3px; background: #ffa877; }
 #pad {
   position: absolute;
   inset: 30% 0 0;

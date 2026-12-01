@@ -1,4 +1,4 @@
-import { castInterval } from "./battle.mjs";
+import { castInterval, types } from "./battle.mjs";
 
 export function chantAt(book, charge, interval = book.interval) {
   let index = Math.min(book.length - 1, Math.floor(charge * book.length / interval));
@@ -13,11 +13,14 @@ const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 export function createBattleLabels(arena) {
   const speech = arena.querySelector("#speech-layer"), hits = arena.querySelector("#hit-layer");
   const floats = [];
+  const bosses = new Map(), bossLayer = arena.querySelector("#boss-layer");
   let key = "", bubble = null, lastText = "", measuredWidth = 0, measuredHeight = 0, viewport = 0;
   function reset() {
     key = ""; bubble = null; lastText = ""; viewport = 0;
     speech.replaceChildren();
     hits.replaceChildren();
+    bossLayer.replaceChildren();
+    bosses.clear();
     floats.length = 0;
   }
   function render(g, world, dt) {
@@ -48,6 +51,43 @@ export function createBattleLabels(arena) {
       bubble.style.setProperty("--tail", clamp(head.x - x, 12, measuredWidth - 12) + 'px');
     } else if (bubble) {
       bubble.hidden = true;
+    }
+    const liveBosses = g.enemies.filter(e => e.type === "M" || e.type === "Z");
+    for (const [id, label] of bosses) {
+      if (liveBosses.some(e => e.id === id)) continue;
+      label.remove();
+      bosses.delete(id);
+    }
+    const bossPositions = [];
+    for (const e of liveBosses) {
+      let label = bosses.get(e.id);
+      const max = types[e.type][0];
+      if (!label) {
+        label = document.createElement("div");
+        label.className = "boss-hp";
+        label.setAttribute("role", "meter");
+        label.setAttribute("aria-label", "BOSS " + e.number + " HP");
+        label.setAttribute("aria-valuemin", "0");
+        label.setAttribute("aria-valuemax", max);
+        label.append(document.createElement("span"), document.createElement("i"));
+        bossLayer.append(label);
+        bosses.set(e.id, label);
+      }
+      if (label.getAttribute("aria-valuenow") !== String(e.hp)) {
+        label.setAttribute("aria-valuenow", e.hp);
+        label.firstChild.textContent = (e.number === 1 ? "Ⅰ " : "Ⅱ ") + e.hp + "/" + max;
+        label.lastChild.style.width = (100 * e.hp / max) + "%";
+      }
+      const head = world.bossHead(e);
+      const x = clamp(head.x, 38, w - 38);
+      let y = clamp(head.y - 3, 24, h - 2);
+      for (const other of bossPositions) {
+        if (Math.abs(x - other.x) < 75 && Math.abs(y - other.y) < 22)
+          y = other.y > 46 ? other.y - 22 : other.y + 22;
+      }
+      bossPositions.push({ x, y });
+      label.style.left = Math.round(x) + "px";
+      label.style.top = Math.round(y) + "px";
     }
     for (const ev of g.events) {
       if (ev.kind !== "damage" && ev.kind !== "hurt") continue;

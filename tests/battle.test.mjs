@@ -9,6 +9,8 @@ import {
   touches,
   waves,
   types,
+  referenceTime,
+  timePoints,
 } from "../js/battle.mjs";
 import { bossPatterns, planAttack } from "../js/patterns.mjs";
 
@@ -39,64 +41,7 @@ test("all phrase subsets obey limits and proportional rules", () => {
   for (const x of [[], [0, 0], [-1], [12], ["1"], [0.5]])
     assert.throws(() => spell(x));
 });
-function fixedRandom(seed) {
-  return () => {
-    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
-    return seed / 2 ** 32;
-  };
-}
-
-// A player following the rim can turn when an enemy arrives or a floor mark
-// appears. Try walking directions using only the enemies and tells visible
-// now. The simulation below still advances exclusively through tick().
-function steer(g) {
-  const player = g.player;
-  const radius = Math.hypot(player.x, player.z);
-  const radial = Math.max(-1.8, Math.min(1.8, 7.7 - radius));
-  const tangent =
-    radius < 0.1
-      ? 0
-      : Math.atan2(player.x + player.z * radial, -player.z + player.x * radial);
-  const warnings = g.enemies.flatMap((e) => e.warnings);
-  const horizon = Math.max(800, ...warnings.map((w) => w.hit - g.time));
-  let best = -Infinity,
-    chosen = [1, 0];
-  for (let i = 0; i <= 16; i++) {
-    const angle = tangent + (i * Math.PI) / 8;
-    const dx = i === 16 ? 0 : Math.cos(angle),
-      dz = i === 16 ? 0 : Math.sin(angle);
-    let x = player.x,
-      z = player.z,
-      clearance = 3,
-      danger = 0;
-    for (let ahead = 100; ahead <= horizon + 99; ahead += 100) {
-      x += dx * 0.4;
-      z += dz * 0.4;
-      const scale = Math.min(1, 8.7 / (Math.hypot(x, z) || 1));
-      x *= scale;
-      z *= scale;
-      for (const e of g.enemies) {
-        const gap = Math.hypot(x - e.x, z - e.z) - types[e.type][6];
-        clearance = Math.min(
-          clearance,
-          gap - Math.min(0.6, ahead / 1800) * types[e.type][5],
-        );
-        if (gap < 0.25) danger += 2;
-      }
-      for (const w of warnings) {
-        if (Math.abs(g.time + ahead - w.hit) <= 55 && touches(w, { x, z }))
-          danger += 12;
-      }
-    }
-    const alignment = dx * Math.cos(tangent) + dz * Math.sin(tangent);
-    const score = 3 * alignment + 4 * Math.min(clearance, 1.4) - 20 * danger;
-    if (score > best) {
-      best = score;
-      chosen = [dx, dz];
-    }
-  }
-  return chosen;
-}
+import { fixedRandom, steer } from "./support/replay.mjs";
 
 for (const ids of [[0], [2, 3, 4], [2, 3, 6, 7, 8, 10]]) {
   test(
@@ -135,7 +80,10 @@ for (const ids of [[0], [2, 3, 4], [2, 3, 6, 7, 8, 10]]) {
             casters[event.type].add(event.id);
           }
         }
-        assert(g.hp <= oldHP);
+        if (g.hp > oldHP) {
+          assert.equal(g.hp, oldHP + 1);
+          assert.equal(g.chantRate, 2);
+        }
         g.events.length = 0;
         if (g.phase === "between") {
           const hpAtExit = g.hp;
@@ -145,13 +93,14 @@ for (const ids of [[0], [2, 3, 4], [2, 3, 6, 7, 8, 10]]) {
         }
       }
       assert.equal(firstHit, spell(ids).firstInterval);
-      if (firstHit === 15000) assert.equal(firstMulti, 3);
+      if (firstHit === 15000) assert.equal(firstMulti, 6);
       assert.equal(g.phase, "won");
       assert.equal(g.wave, 10);
       assert.equal(defeated.size, 82);
-      assert.equal(g.score, 16200 + g.hp * 5);
-      assert.deepEqual(g.points, {kills: 10200, waves: 5000, clear: 1000 + g.hp * 5});
-      assert.equal(g.damageTaken.contact + g.damageTaken.attack, 100 - g.hp);
+      const timing = timePoints(g.book, g.battleMs);
+      assert.deepEqual(g.points, {kills: 10200, waves: 3000, clear: 500, time: timing});
+      assert.equal(g.score, 13700 + timing - 10 * (g.damageTaken.contact + g.damageTaken.attack));
+      assert(g.damageTaken.contact + g.damageTaken.attack >= 100 - g.hp);
       for (const type of ["M", "Z"]) {
         assert.deepEqual(patterns[type], new Set(bossPatterns[type]));
         assert.equal(casters[type].size, 2);
@@ -192,12 +141,13 @@ test("telegraphs include player radius; rectangle corner and sector back side", 
 test("ready charge is held once with no enemy; intermission freezes remaining time", () => {
   const g = adventure(spell([2, 3, 4]));
   nextWave(g);
+  g.gate = null;
   g.spawnAt = 90000;
   for (let i = 0; i < 3900; i++) tick(g);
   assert.equal(g.charge, 6500);
   assert.equal(g.casts, 0);
   g.spawnAt = 0;
-  tick(g);
+  for (let n = 0; n <= 100; n++) tick(g);
   assert.equal(g.casts, 1);
   assert.equal(g.charge, 0);
   g.phase = "between";
@@ -205,6 +155,7 @@ test("ready charge is held once with no enemy; intermission freezes remaining ti
   tick(g);
   nextWave(g);
   assert.equal(g.charge, 4000);
+  g.gate = null;
   g.spawnAt = 90000;
   for (let ms = 0; ms < 7000; ms += 10) tick(g);
   assert.equal(g.charge, 13000);
@@ -224,7 +175,7 @@ test("contact applies to all six enemy types and shares the 800 ms protection", 
   for (const type of Object.keys(types)) {
     const g = adventure(spell([2, 3, 4]));
     nextWave(g);
-    tick(g);
+    for (let n = 0; n < 100; n++) tick(g);
     const e = g.enemies[0];
     Object.assign(e, { type, hp: types[type][0], x: 0, z: 0, warnAt: 10000 });
     g.bossAt = 10000;
@@ -257,7 +208,7 @@ test("contact applies to all six enemy types and shares the 800 ms protection", 
 test("numbers report actual HP removed and a killed caster cannot strike on the same tick", () => {
   const g = adventure(spell([2, 3, 4]));
   nextWave(g);
-  tick(g);
+  for (let n = 0; n < 100; n++) tick(g);
   const e = g.enemies[0];
   Object.assign(e, { x: 0, z: 0, hp: 9 });
   e.warnings = planAttack("ink-peck", e, g.player, g.time - 890, g.random);
@@ -276,9 +227,9 @@ test("numbers report actual HP removed and a killed caster cannot strike on the 
     },
   );
   assert(!g.events.some((ev) => ev.kind === "hurt" || ev.kind === "strike"));
-  g.hp = 2;
   g.spawnAt = g.time;
-  tick(g);
+  for (let n = 0; n <= 100; n++) tick(g);
+  g.hp = 2;
   Object.assign(g.enemies[0], { x: 0, z: 0 });
   tick(g);
   assert.equal(g.events.find((ev) => ev.kind === "hurt").amount, 2);
@@ -356,6 +307,8 @@ test("only the chant doubles at rest, including at the rim", () => {
   assert.equal(g.casts, 0);
   stepBattle(g);
   assert.equal(g.time, 500);
+  assert.equal(g.casts, 0);
+  for (let n = 0; n < 50; n++) stepBattle(g);
   assert.equal(g.chantRate, 2);
   assert.equal(g.casts, 1);
   stepBattle(g, 1, 0);
@@ -368,28 +321,132 @@ test("only the chant doubles at rest, including at the rim", () => {
   stepBattle(g, -1, 0);
   assert.equal(g.charge, 40);
   assert.equal(g.chantRate, 1);
-  assert.equal(g.time, 530);
+  assert.equal(g.time, 1030);
 });
 
 test("idle casting leaves enemy travel, wind-up, impact and spawn on the battle clock", () => {
   const g = adventure(spell([2, 3, 4]), fixedRandom(8));
   nextWave(g);
-  for (let ms = 0; ms < 1000; ms += 10) stepBattle(g);
+  const entry = g.gate;
+  for (let ms = 0; ms < 990; ms += 10) stepBattle(g);
+  assert.equal(g.enemies.length, 0);
+  stepBattle(g);
   const first = g.enemies[0];
-  assert(Math.abs(Math.hypot(first.x + 5, first.z + 4) - types.P[5]) < 1e-6);
+  assert(Math.abs(Math.hypot(first.x - entry.x, first.z - entry.z) - types.P[5] * .01) < 1e-6);
   assert.equal(g.time, 1000);
   assert.equal(g.charge, 2000);
+  for (let n = 0; n < 99; n++) stepBattle(g);
   assert.equal(first.warnings.length, 0);
   stepBattle(g);
-  assert.equal(first.warnings[0].hit, 1910);
+  assert.equal(first.warnings[0].hit, 2900);
   for (let n = 0; n < 89; n++) stepBattle(g);
   assert(!g.events.some(e => e.kind === "strike"));
   stepBattle(g);
-  assert.equal(g.time, 1910);
   assert(g.events.some(e => e.kind === "strike"));
   for (let n = 0; n < 59; n++) stepBattle(g);
   assert.equal(g.spawn, 1);
   stepBattle(g);
-  assert.equal(g.time, 2510);
+  assert.equal(g.time, 3500);
   assert.equal(g.spawn, 2);
+});
+
+test("standing heals per whole battle second and discards partial seconds on movement or wave change", () => {
+  const g = adventure(spell([2, 3, 4]));
+  nextWave(g);
+  g.hp = 90;
+  g.gate = null;
+  g.spawnAt = 20000;
+  const ticks = (n, dx = 0) => { for (let i = 0; i < n; i++) tick(g, dx); };
+  ticks(99);
+  assert.equal(g.hp, 90);
+  ticks(1);
+  assert.equal(g.hp, 91);
+  ticks(90);
+  assert.equal(g.hp, 91);
+  ticks(1, 1);
+  ticks(99);
+  assert.equal(g.hp, 91);
+  ticks(1);
+  assert.equal(g.hp, 92);
+  ticks(1000);
+  assert.equal(g.hp, 100);
+  ticks(76);
+  g.phase = "between";
+  const elapsed = g.battleMs;
+  ticks(200);
+  assert.equal(g.battleMs, elapsed);
+  nextWave(g);
+  assert.equal(g.stillMs, 0);
+  assert.equal(g.battleMs, elapsed);
+});
+
+test("the gate reserves a fixed rim position and a full second even when the wave cap delays a slot", () => {
+  const g = adventure(spell([2, 3, 4]));
+  g.wave = 1;
+  nextWave(g);
+  const first = g.gate;
+  assert(Math.abs(Math.hypot(first.x, first.z) - 8.45) < 1e-8);
+  g.player = { x: first.x, z: first.z };
+  for (let n = 0; n < 99; n++) tick(g);
+  assert.equal(g.enemies.length, 0);
+  assert.deepEqual(g.gate, first);
+  tick(g);
+  assert.equal(g.gate, null);
+  assert.deepEqual([g.enemies[0].x, g.enemies[0].z], [first.x, first.z]);
+  const enemy = g.enemies[0];
+  g.enemies = Array.from({length:5}, (_, i) => ({ ...enemy, id: i + 1, x: 0, z: 0, warnAt: Infinity }));
+  g.spawn = 5;
+  g.time = 20000;
+  tick(g);
+  assert.equal(g.gate, null);
+  g.enemies.pop();
+  tick(g);
+  const gate = g.gate;
+  for (let n = 0; n < 99; n++) tick(g);
+  assert.equal(g.spawn, 5);
+  tick(g);
+  assert.equal(g.spawn, 6);
+  assert.equal(g.time - gate.opensAt, 1000);
+  for (const wave of [5,10]) {
+    const boss = adventure(spell([0]));
+    boss.wave = wave - 1;
+    nextWave(boss);
+    tick(boss);
+    assert.equal(boss.gate, null);
+    assert.equal(boss.enemies.length, 1);
+  }
+});
+
+test("every attainable length matches the perfect-area, no-hit reference on the real 10 ms clock", () => {
+  const books = new Map();
+  for (let mask = 1; mask < 4096; mask++) {
+    const ids = Array.from({length:12}, (_, i) => i).filter(i => mask >> i & 1);
+    try { const book = spell(ids); books.set(book.length, book); } catch {}
+  }
+  assert.equal(books.size, 56);
+  assert(!books.has(6));
+  for (const book of books.values()) {
+    const g = adventure({...book, radius: Infinity}, fixedRandom(123));
+    while (g.phase === "between") {
+      nextWave(g);
+      g.invuln = Infinity;
+      while (g.phase === "fight" && g.battleMs < 400000) {
+        tick(g);
+        g.events.length = 0;
+      }
+    }
+    assert.equal(g.phase, "won", String(book.length));
+    assert.equal(g.battleMs, referenceTime(book));
+    assert.equal(g.score, 16700);
+    assert.equal(timePoints(book, 2 * g.battleMs), 1500);
+    assert.equal(timePoints(book, g.battleMs - 10), 3000);
+    g.damageTaken.contact = 108;
+    g.damageTaken.attack = 12;
+    assert.equal(g.hp, 100);
+    assert.equal(g.score, 15500);
+  }
+  const retired = adventure(spell([0]));
+  retired.damageTaken.attack = 8;
+  assert.equal(retired.score, 0);
+  assert.equal(retired.points.time, 0);
 });
