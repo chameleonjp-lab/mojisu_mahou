@@ -37,10 +37,17 @@ export function spell(ids) {
     ids: [...ids],
     lines,
     length,
+    firstInterval: length * 250,
     interval: length * 500,
     damage: length * 6,
     radius: Math.sqrt(length / Math.PI),
   };
+}
+export function castInterval(g) {
+  return g.casts === 0 ? g.book.firstInterval : g.book.interval;
+}
+export function lightningTier(length) {
+  return length <= 12 ? 0 : length <= 24 ? 1 : length <= 40 ? 2 : 3;
 }
 export const waves = [
   "PPP",
@@ -74,7 +81,9 @@ export function adventure(book, random = Math.random) {
     time: 0,
     charge: 0,
     hp: 100,
-    score: 0,
+    points: { kills: 0, waves: 0, clear: 0 },
+    get score() { return this.points.kills + this.points.waves + this.points.clear; },
+    damageTaken: { contact: 0, attack: 0 },
     casts: 0,
     multi: 0,
     phase: "between",
@@ -236,6 +245,7 @@ function hurt(g, e, damage, source) {
   if (!g.hp || g.time < g.invuln) return;
   const amount = Math.min(g.hp, damage);
   g.hp -= amount;
+  g.damageTaken[source] += amount;
   g.invuln = g.time + 800;
   g.events.push({
     kind: "hurt",
@@ -304,7 +314,7 @@ function cast(g) {
     });
     if (e.hp <= 0) {
       kills++;
-      g.score += e.type === "M" ? 400 : e.type === "Z" ? 800 : 100;
+      g.points.kills += e.type === "M" ? 400 : e.type === "Z" ? 800 : 100;
     }
   }
   g.multi = Math.max(g.multi, kills);
@@ -330,8 +340,9 @@ export function tick(g, dx = 0, dz = 0) {
     if (e.type === "P" || !e.warnings.length)
       approach(e, g.player, types[e.type][5] * 0.01);
   }
-  g.charge = Math.min(g.book.interval, g.charge + 10 * g.chantRate);
-  if (g.charge === g.book.interval && g.enemies.length) cast(g);
+  const interval = castInterval(g);
+  g.charge = Math.min(interval, g.charge + 10 * g.chantRate);
+  if (g.charge === interval && g.enemies.length) cast(g);
   for (const e of g.enemies) resolveAttacks(g, e);
   for (const e of g.enemies) {
     if (dist(e, g.player) <= types[e.type][6])
@@ -353,9 +364,9 @@ export function tick(g, dx = 0, dz = 0) {
       }
   }
   if (!g.enemies.length && g.spawn === waves[g.wave - 1].length) {
-    g.score += 500;
+    g.points.waves += 500;
     if (g.wave === waves.length) {
-      g.score += 1000 + g.hp * 5;
+      g.points.clear += 1000 + g.hp * 5;
       g.phase = "won";
     } else g.phase = "between";
   }

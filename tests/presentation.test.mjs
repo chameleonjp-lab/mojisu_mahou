@@ -9,6 +9,7 @@ import { spell } from "../js/battle.mjs";
 
 test("the last glyph gets its own half second before each phrase changes", () => {
   const book = spell([0, 1]);
+  assert.deepEqual(chantAt(book, 1000, book.firstInterval), {line:1, text:"闇"});
   for (const [ms, line, text] of [[0,0,"火"], [499,0,"火"], [500,0,"火の"],
     [1500,0,"火の粉よ"], [1999,0,"火の粉よ"], [2000,1,"闇"], [4000,1,"闇を照らせ"]]) {
     assert.deepEqual(chantAt(book, ms), {line, text});

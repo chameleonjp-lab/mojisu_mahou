@@ -28,6 +28,7 @@ test("all phrase subsets obey limits and proportional rules", () => {
     const b = spell(ids);
     assert.equal(b.length, l);
     assert.equal(b.interval, l * 500);
+    assert.equal(b.firstInterval, l * 250);
     assert.equal(b.damage, 6 * l);
     assert(Math.abs(b.radius ** 2 * Math.PI - l) < 1e-10);
     max = Math.max(l, max);
@@ -143,12 +144,14 @@ for (const ids of [[0], [2, 3, 4], [2, 3, 6, 7, 8, 10]]) {
           recheck = true;
         }
       }
-      assert.equal(firstHit, spell(ids).interval);
-      if (firstHit === 30000) assert.equal(firstMulti, 6);
+      assert.equal(firstHit, spell(ids).firstInterval);
+      if (firstHit === 15000) assert.equal(firstMulti, 3);
       assert.equal(g.phase, "won");
       assert.equal(g.wave, 10);
       assert.equal(defeated.size, 82);
       assert.equal(g.score, 16200 + g.hp * 5);
+      assert.deepEqual(g.points, {kills: 10200, waves: 5000, clear: 1000 + g.hp * 5});
+      assert.equal(g.damageTaken.contact + g.damageTaken.attack, 100 - g.hp);
       for (const type of ["M", "Z"]) {
         assert.deepEqual(patterns[type], new Set(bossPatterns[type]));
         assert.equal(casters[type].size, 2);
@@ -191,7 +194,7 @@ test("ready charge is held once with no enemy; intermission freezes remaining ti
   nextWave(g);
   g.spawnAt = 90000;
   for (let i = 0; i < 3900; i++) tick(g);
-  assert.equal(g.charge, 13000);
+  assert.equal(g.charge, 6500);
   assert.equal(g.casts, 0);
   g.spawnAt = 0;
   tick(g);
@@ -202,6 +205,10 @@ test("ready charge is held once with no enemy; intermission freezes remaining ti
   tick(g);
   nextWave(g);
   assert.equal(g.charge, 4000);
+  g.spawnAt = 90000;
+  for (let ms = 0; ms < 7000; ms += 10) tick(g);
+  assert.equal(g.charge, 13000);
+  assert.equal(g.casts, 1);
 });
 
 test("every wave has twice its original roster, including both boss pairs", () => {
@@ -215,7 +222,7 @@ test("every wave has twice its original roster, including both boss pairs", () =
 
 test("contact applies to all six enemy types and shares the 800 ms protection", () => {
   for (const type of Object.keys(types)) {
-    const g = adventure(spell([0]));
+    const g = adventure(spell([2, 3, 4]));
     nextWave(g);
     tick(g);
     const e = g.enemies[0];
@@ -243,6 +250,7 @@ test("contact applies to all six enemy types and shares the 800 ms protection", 
     tick(g);
     assert.equal(g.events.filter((ev) => ev.kind === "hurt").length, 1);
     assert.equal(g.hp, 100 - 2 * types[type][4]);
+    assert.deepEqual(g.damageTaken, { contact: 2 * types[type][4], attack: 0 });
   }
 });
 
@@ -253,7 +261,7 @@ test("numbers report actual HP removed and a killed caster cannot strike on the 
   const e = g.enemies[0];
   Object.assign(e, { x: 0, z: 0, hp: 9 });
   e.warnings = planAttack("ink-peck", e, g.player, g.time - 890, g.random);
-  g.charge = g.book.interval - 10;
+  g.charge = g.book.firstInterval - 10;
   tick(g);
   assert.equal(g.events.find((ev) => ev.kind === "cast").length, 26);
   assert.deepEqual(
@@ -343,11 +351,11 @@ test("a new formation waits when existing marks leave no exit, then retries its 
 test("only the chant doubles at rest, including at the rim", () => {
   const g = adventure(spell([0]));
   nextWave(g);
-  for (let ms = 0; ms < 990; ms += 10) stepBattle(g, .01, 0);
-  assert.equal(g.charge, 1980);
+  for (let ms = 0; ms < 490; ms += 10) stepBattle(g, .01, 0);
+  assert.equal(g.charge, 980);
   assert.equal(g.casts, 0);
   stepBattle(g);
-  assert.equal(g.time, 1000);
+  assert.equal(g.time, 500);
   assert.equal(g.chantRate, 2);
   assert.equal(g.casts, 1);
   stepBattle(g, 1, 0);
@@ -360,7 +368,7 @@ test("only the chant doubles at rest, including at the rim", () => {
   stepBattle(g, -1, 0);
   assert.equal(g.charge, 40);
   assert.equal(g.chantRate, 1);
-  assert.equal(g.time, 1030);
+  assert.equal(g.time, 530);
 });
 
 test("idle casting leaves enemy travel, wind-up, impact and spawn on the battle clock", () => {

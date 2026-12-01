@@ -1,4 +1,5 @@
 import * as T from "../vendor/three.module.min.js";
+import { types } from "./battle.mjs";
 import { mage, monster, animateFigure } from "./figures.js";
 import { tiledRoof, addSkyline } from "./tower.js";
 import { createEffects } from "./effects.js";
@@ -227,12 +228,18 @@ export function makeWorld(canvas) {
       if (actor && ev.kind === "damage") actor.hurt = 1;
       if (actor && ev.kind === "strike") actor.cast = 1;
     }
+    const protection = g.invuln - g.time;
+    player.visible = low || calm || g.phase !== "fight" || protection <= 0 || protection % 400 < 300;
     animateFigure(player, { time: g.time, movement: moving ? 1 : 0, cast: playerCast, hurt: playerHurt, calm });
     for (const e of g.enemies) {
       const actor = actors.get(e.id), model = actor.model;
       const warn = e.warnings[0];
-      model.position.set(e.x, 0, e.z);
-      model.rotation.y = Math.atan2(g.player.x - e.x, g.player.z - e.z);
+      const dx = e.x - g.player.x, dz = e.z - g.player.z;
+      const separation = Math.hypot(dx, dz);
+      if (separation > .001) model.rotation.y = Math.atan2(-dx, -dz);
+      const offset = Math.max(0, types[e.type][6] + .16 - separation);
+      model.position.set(e.x - Math.sin(model.rotation.y) * offset, 0,
+        e.z - Math.cos(model.rotation.y) * offset);
       const warning = warn ? Math.max(0, 1 - (warn.hit - g.time) / warn.duration) : 0;
       animateFigure(model, { time: g.time, movement: e.type === "P" || !warn ? 1 : 0, phase: e.id, warning, cast: actor.cast, hurt: actor.hurt, calm });
       actor.cast = Math.max(0, actor.cast - dt * 2.8);

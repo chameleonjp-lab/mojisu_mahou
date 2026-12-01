@@ -16,7 +16,10 @@ export function createTutorial(onFreeze, onContinue, hasPreviousRun) {
   dialog.innerHTML = '<div class="guide-ring" aria-hidden="true"></div><section class="guide-page"><h2 id="guide-title"></h2><p id="guide-message"></p><div class="guide-actions"><button type="button" class="skip-guide"></button><button type="button" class="read-guide" autofocus></button></div></section>';
   document.body.append(dialog);
   const ring = dialog.querySelector(".guide-ring"), page = dialog.querySelector(".guide-page");
-  let current, previousFocus;
+  let current, previousFocus, contactAfterWave = false;
+  function wants(key) {
+    return !seen.has(key) && (!seen.has("complete") || (key === "contact" && contactAfterWave));
+  }
   function remember(key) {
     seen.add(key);
     try { localStorage.setItem(storageKey, JSON.stringify([...seen])); } catch {}
@@ -38,6 +41,7 @@ export function createTutorial(onFreeze, onContinue, hasPreviousRun) {
   }
   function close(skip) {
     if (!current) return;
+    if (skip) contactAfterWave = false;
     remember(skip ? "complete" : current.key);
     current = null;
     dialog.close();
@@ -53,9 +57,17 @@ export function createTutorial(onFreeze, onContinue, hasPreviousRun) {
   document.fonts.ready.then(layout);
   return {
     get active() { return Boolean(current); },
-    complete() { if (!seen.has("complete")) remember("complete"); },
+    wants,
+    finishWave() {
+      contactAfterWave = wants("contact");
+      if (!seen.has("complete")) remember("complete");
+    },
+    complete() {
+      contactAfterWave = false;
+      if (!seen.has("complete")) remember("complete");
+    },
     show(key, target, lang) {
-      if (seen.has("complete") || seen.has(key) || current) return false;
+      if (!wants(key) || current) return false;
       const el = target();
       if (!el) return false;
       const words = tutorialText(lang);

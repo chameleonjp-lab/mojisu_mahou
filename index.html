@@ -34,13 +34,14 @@
       <canvas id="world"></canvas>
       <div id="speech-layer"></div>
       <div id="hit-layer" aria-hidden="true"></div>
+      <div id="hit-edge" aria-hidden="true" hidden></div>
       <div class="hud">
         <div id="clock"><strong id="remaining"></strong><span id="speed" hidden>×2</span><div><i id="progress"></i></div></div>
         <div class="vitals">
           <div class="hudtop">
-            <b id="wave"></b><span id="health"></span><button id="pause" aria-label="Pause">Ⅱ</button>
+            <b id="wave"></b><span id="health"><span>HP <strong id="hp-number">100</strong></span> <span id="enemy-count"></span></span><button id="pause" aria-label="Pause">Ⅱ</button>
           </div>
-          <div class="healthline"><i id="hpfill"></i></div>
+          <div class="healthline" role="meter" aria-label="HP" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i id="hpfill"></i></div>
           <div id="boss"></div>
         </div>
       </div>

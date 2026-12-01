@@ -1,7 +1,7 @@
-// Each 500 ms cell shows its glyph at the start, giving the final glyph the
-// same reading time as the first one before the page of the spell turns.
-export function chantAt(book, charge) {
-  let index = Math.min(book.length - 1, Math.floor(charge / 500));
+import { castInterval } from "./battle.mjs";
+
+export function chantAt(book, charge, interval = book.interval) {
+  let index = Math.min(book.length - 1, Math.floor(charge * book.length / interval));
   for (const [line, phrase] of book.lines.entries()) {
     const glyphs = Array.from(phrase);
     if (index < glyphs.length) return { line, text: glyphs.slice(0, index + 1).join("") };
@@ -24,7 +24,7 @@ export function createBattleLabels(arena) {
     const w = arena.clientWidth, h = arena.clientHeight;
     if (!w || !h) return;
     if (g.phase === "fight") {
-      const { line, text } = chantAt(g.book, g.charge);
+      const { line, text } = chantAt(g.book, g.charge, castInterval(g));
       const page = g.casts + "/" + line;
       if (page !== key) {
         key = page;
