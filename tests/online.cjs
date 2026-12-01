@@ -80,9 +80,7 @@ const assert = require("node:assert/strict");
     const p = await ctx.newPage();
     await p.goto(base);
     const receipt = await p.evaluate(async () => {
-      const lab = await import("./js/lab.js"),
-        contract = await import("./js/contract.js");
-      await contract.seal([0]);
+      const lab = await import("./js/lab.js");
       const named = lab.beginRun("星"),
         guest = lab.beginRun("");
       await lab.endRun(guest, 500);
@@ -113,9 +111,6 @@ const assert = require("node:assert/strict");
       ).size,
       2,
     );
-    const backup = await p.evaluate(async () =>
-      JSON.stringify(await (await import("./js/contract.js")).readContract()),
-    );
     await ctx.close();
     const mobile = await b.newContext({
       viewport: { width: 402, height: 700 },
@@ -131,25 +126,16 @@ const assert = require("node:assert/strict");
         .first()
         .click();
 
-    // Opening the ranking before the first catalog reply should recover in place.
+    // The external detail link is available even before the catalog responds.
     let releaseCatalog;
-    catalogGate = new Promise((resolve) => {
-      releaseCatalog = resolve;
-    });
+    catalogGate = new Promise(resolve => { releaseCatalog = resolve; });
     await page.goto(base);
-    await act("rank");
-    assert.equal(await page.locator("#ranklist").innerText(), "…");
+    const ranking = "https://chameleonjp-lab.github.io/chameleonjp_lab/ranking.html?game=mojisu_mahou";
+    const detail = page.getByRole("link", {name:"ランキング"});
+    assert.equal(await detail.getAttribute("href"), ranking);
     releaseCatalog();
-    await page.locator("#ranklist").getByText("星", { exact: true }).waitFor();
-    await act("home");
-
-    // A signed previous selection remains editable while the catalog is offline.
-    await act("settings");
-    await page.locator("#import").setInputFiles({
-      name:"book.json", mimeType:"application/json", buffer:Buffer.from(backup),
-    });
+    await act("choose");
     await page.locator(".skip-guide").click();
-    await act("phrase:0");
     await act("phrase:4");
     await act("confirm");
     await act("seal");
@@ -160,6 +146,7 @@ const assert = require("node:assert/strict");
     await page.reload();
     await page.locator("#name").fill("月");
     await act("choose");
+    await act("phrase:4");
     await act("confirm");
     await act("seal");
     await act("start");
@@ -200,9 +187,12 @@ const assert = require("node:assert/strict");
       .filter({ hasText: "月" })
       .getByText("100", { exact: true })
       .waitFor();
-    await page.reload();
-    await act("rank");
-    await page.locator("#ranklist").getByText("月", { exact: true }).waitFor();
+    await mobile.route(ranking, route => route.fulfill({body:"ranking"}));
+    const [rankingTab] = await Promise.all([mobile.waitForEvent("page"), detail.click()]);
+    await rankingTab.waitForLoadState();
+    assert.equal(rankingTab.url(), ranking);
+    assert.equal(page.url(), base);
+    await rankingTab.close();
     assert.equal(
       calls.filter(
         ({ op, data }) =>
@@ -218,7 +208,7 @@ const assert = require("node:assert/strict");
       1,
     );
     console.log(
-      "Editable travel copy, offline first play, score retry, and live ranking checks passed (mock).",
+      "In-memory chant, offline first play, score retry, and live ranking checks passed (mock).",
     );
   } finally {
     await b.close();

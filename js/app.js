@@ -4,6 +4,7 @@ import {
   lightningTier,
   nextWave,
   phrases,
+  verseParts,
   spell,
   stepBattle,
   waves,
@@ -11,12 +12,11 @@ import {
 } from "./battle.mjs";
 import { createScore } from "./score.js";
 import { createBattleLabels } from "./battle-labels.js";
-import { readContract, seal, restore } from "./contract.js";
 import { tutorialText } from "./tutorial-text.js";
 import { createTutorial } from "./tutorial.js";
 import { strings, detect, locales } from "./i18n.js";
 import { meaning } from "./meanings.js";
-import { beginRun, endRun, connect, rankings, canonical } from "./lab.js";
+import { beginRun, endRun, connect, rankings, canonical, rankingUrl } from "./lab.js";
 
 const $ = (id) => document.getElementById(id),
   app = $("app"),
@@ -42,7 +42,6 @@ let lang = locales.includes(settings.lang)
     : detect(navigator.language),
   t = strings(lang);
 let screen = "home",
-  record = null,
   ids = [],
   busy = false,
   game = null,
@@ -59,6 +58,7 @@ let last = 0,
   aftermath = 0,
   lastFrameEnd = 0,
   stickId = null,
+  mouseTarget = null,
   origin = [0, 0],
   axis = [0, 0],
   pressed = new Set();
@@ -99,21 +99,16 @@ function btn(action, label, cls = "", attrs = "") {
     "</button>"
   );
 }
-function share() {
-  const message =
-    game && screen === "result"
-      ? t.title + " · WAVE " + game.wave + "/10 · " + game.score + " pt"
-      : t.title + " · " + t.intro;
-  return (
-    '<a class="button share" target="_blank" rel="noopener noreferrer" href="https://twitter.com/intent/tweet?' +
-    new URLSearchParams({
-      text: message + " #文字数魔法",
-      url: canonical,
-    }).toString() +
-    '">' +
-    t.share +
-    "</a>"
-  );
+function openShare() {
+  const message = screen === "result"
+    ? t.title + " · WAVE " + game.wave + "/10 · " + game.score.toLocaleString(lang) + " pt"
+    : t.title + " · " + t.intro;
+  const intent = new URL("https://x.com/intent/tweet");
+  intent.search = new URLSearchParams({ text: message + " #文字数魔法", url: canonical });
+  window.open(intent.href, "_blank", "noopener,noreferrer");
+}
+function rankingLink() {
+  return '<a class="button" href="' + rankingUrl + '" target="_blank" rel="noopener noreferrer">' + t.rank + '</a>';
 }
 function fightMusic() {
   score.scene(game.wave === 10 ? "final" : game.wave === 5 ? "boss" : "battle");
@@ -163,6 +158,7 @@ function showPendingLesson() {
   return false;
 }
 addEventListener("resize", () => {
+  mouseTarget = null;
   if (tutorial.active && screen === "battle") {
     world.render(game, 0, [game.heading.x, game.heading.z], settings.low, settings.calm);
     battleLabels.render(game, world, 0);
@@ -219,7 +215,7 @@ function home() {
     '<span class="emblem">✧ SPELLWEAVER</span></header><div id="menu-stage" class="home-stage" aria-hidden="true"></div><section class="hero"><h1>' +
     t.title +
     "</h1><p>" +
-    t.intro +
+    (lang === "ja" ? t.intro.replace("、", "、<wbr>") : t.intro) +
     '</p><div class="homeactions"><input id="name" maxlength="20" autocomplete="nickname" aria-label="' +
     t.name +
     '" placeholder="' +
@@ -231,11 +227,10 @@ function home() {
     '</div><div class="note" role="status">' +
     esc(notice) +
     '</div></section><nav class="foot">' +
-    (record ? btn("book", t.book) : "") +
-    share() +
+    btn("share", t.share, "x-share") +
     btn("help", t.help) +
     btn("settings", t.settings) +
-    btn("rank", t.rank) +
+    rankingLink() +
     "</nav></div>";
   showStage("home");
 }
@@ -262,7 +257,7 @@ function stats(b) {
 function verse(id) {
   return (
     '<span class="verse-text"><span lang="ja">' +
-    phrases[id] + "</span>" +
+    verseParts[id].map(part => '<span class="verse-part">' + part + "</span>").join("<wbr>") + "</span>" +
     (lang === "ja"
       ? ""
       : '<small style="display:block">' + esc(meaning(lang, id)) + "</small>") +
@@ -351,21 +346,20 @@ function edit() {
   window.scrollTo(0, y);
   if (!updating) guide("choose", () => app.querySelector(".shelf button:enabled"));
 }
-function book(mode = "book") {
+function book(mode) {
   const retry = mode === "retry-confirm";
   const final = mode === "confirm" || retry;
-  const data = retry ? game.book.ids : final ? ids : record?.ids;
+  const data = retry ? game.book.ids : ids;
   if (!data?.length) return home();
   const b = spell(data);
   const actions = {
     "retry-confirm": () => btn("start", t.go, "primary"),
     confirm: () => btn("seal", t.confirm, "primary") + btn("edit", t.back),
     done: () => btn("start", t.go, "primary", "disabled"),
-    book: () => btn("choose", t.choose, "primary"),
   };
   page(
     mode,
-    final ? t.confirm : mode === "done" ? t.done : t.book,
+    final ? t.confirm : t.done,
     '<article class="paper ' +
       (mode === "done" ? "seal" : "") +
       '">' +
@@ -380,7 +374,7 @@ function book(mode = "book") {
         )
         .join("") +
       stats(b) +
-      (final ? "<p>" + t.vow + "</p>" : mode === "book" ? '<p class="note">' + t.backup + "</p>" : "") +
+      (final ? "<p>" + t.vow + "</p>" : "") +
       '<div class="actions">' +
       actions[mode]() +
       '</div><p role="status">' +
@@ -434,25 +428,15 @@ function options() {
           ),
         )
         .join("") +
-      "</div><p>" +
-      t.backup +
-      '</p><div class="actions">' +
-      (record
-        ? btn("export", t.export) : "") +
-        '<label class="button">' +
-          t.import +
-          '<input type="file" id="import" accept=".json,application/json" style="width:1px;opacity:0"></label>' +
-      '</div><p role="status">' +
-      esc(notice) +
-      "</p></div>",
+      "</div></div>",
   );
   if (!matchMedia("(pointer:fine)").matches) $("keys").hidden = true;
 }
-async function showRanking(container, offset, limit) {
+async function showRanking(container) {
   const seq = ++viewRequest;
   container.textContent = "…";
   try {
-    const list = await rankings(offset, limit);
+    const list = await rankings(0, 30);
     if (viewRequest !== seq) return;
     container.innerHTML = list.length
       ? "<table>" +
@@ -470,27 +454,12 @@ async function showRanking(container, offset, limit) {
           .join("") +
         "</table>"
       : "<p>" + t.empty + "</p>";
-    if (limit === 500)
-      container.innerHTML +=
-        '<div class="actions">' +
-        (offset ? btn("rank:" + Math.max(0, offset - 500), "‹") : "") +
-        (list.length === 500 ? btn("rank:" + (offset + 500), "›") : "") +
-        "</div>";
   } catch {
     if (viewRequest === seq) container.textContent = t.wait;
   }
 }
-function rank(offset = 0) {
-  page("rank", t.rank, '<div id="ranklist" class="panel"></div>');
-  $("ranklist").dataset.offset = offset;
-  void showRanking($("ranklist"), offset, 500);
-}
 function refreshRanking() {
-  if (screen === "result") void showRanking($("top"), 0, 30);
-  if (screen === "rank") {
-    const list = $("ranklist");
-    void showRanking(list, Number(list.dataset.offset), 500);
-  }
+  if (screen === "result") void showRanking($("top"));
 }
 addEventListener("mojisu-score-sent", (event) => {
   const status = $("receipt");
@@ -502,12 +471,21 @@ addEventListener("mojisu-score-sent", (event) => {
 addEventListener("online", refreshRanking);
 function resetInput() {
   pressed.clear();
+  mouseTarget = null;
   axis = [0, 0];
   stickId = null;
   $("stick").removeAttribute("style");
   $("stick").firstElementChild.removeAttribute("style");
 }
 function move() {
+  if (mouseTarget) {
+    const dx = mouseTarget.x - game.player.x, dz = mouseTarget.z - game.player.z;
+    const distance = Math.hypot(dx, dz);
+    // One simulation step travels at most 0.04 units. Stop inside a small
+    // arrival radius so the standing recovery and casting clock engage.
+    if (distance < .06) return [0, 0];
+    return [dx / distance, dz / distance];
+  }
   const k = keymap(),
     has = (code, alternate) => pressed.has(code) || pressed.has(alternate);
   return [
@@ -516,8 +494,8 @@ function move() {
   ];
 }
 async function start() {
-  if (!["done", "retry-confirm"].includes(screen) || !record || busy) return;
-  const selected = screen === "retry-confirm" ? game.book.ids : record.ids;
+  if (!["done", "retry-confirm"].includes(screen) || busy) return;
+  const selected = screen === "retry-confirm" ? game.book.ids : ids;
   busy = true;
   try {
     if (!world) {
@@ -594,11 +572,12 @@ function loop(ts) {
   }
   const dt = Math.min(elapsed, 100) / 1000;
   const fighting = game.phase === "fight";
-  const movement = fighting ? move() : [0, 0];
+  let movement = [game.heading.x, game.heading.z];
   if (fighting) debt += dt * 1000;
   const trackWalk = game.wave === 1 && tutorial.wants("clock");
   while (debt >= 10 && game.phase === "fight") {
     const { x, z } = game.player;
+    movement = move();
     stepBattle(game, ...movement);
     if (trackWalk) guideDistance += Math.hypot(game.player.x - x, game.player.z - z);
     debt -= 10;
@@ -616,7 +595,7 @@ function loop(ts) {
     bar.classList.add("hit");
   }
   if (game.wave === 1 && game.phase === "fight") {
-    queueLesson("move", () => $("stick"));
+    queueLesson("move", () => $("stick").offsetWidth ? $("stick") : groundTarget(game.player.x, game.player.z, .8, 2));
     if (guideDistance >= 1.2) queueLesson("clock", () => $("clock"));
   }
   for (const ev of game.events) {
@@ -702,20 +681,20 @@ function result() {
   const rows = entries => '<dl class="result-rows">' + entries.map(([k,v]) =>
     '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join("") + '</dl>';
   page(
-    "result", resultTitle + " · WAVE " + game.wave,
-    '<div class="panel"><h2>' + game.score + ' <small>pt</small></h2><div class="actions">' +
-      btn("retry", t.retry, "primary") + btn("choose", t.choose) + shareResult() + btn("home", t.home) + btn("rank", t.rank) +
-      '</div><h3>' + t.score + '</h3>' +
+    "result", resultTitle + ' <span class="wave-no">· WAVE ' + game.wave + "</span>",
+    '<div class="panel result-panel"><header><h2>' + game.score.toLocaleString(lang) + ' <small>pt</small></h2><div class="actions">' +
+      btn("retry", t.retry, "primary") + btn("choose", t.choose) + btn("share", t.share, "x-share") + btn("home", t.home) + rankingLink() +
+      '</div></header><section><h3>' + t.score + '</h3>' +
       rows([[t.kills, game.points.kills], [t.wavePoints, game.points.waves], [t.clearPoints, game.points.clear],
         [t.timeBonus, game.points.time], [t.penalty, "−" + game.damagePenalty],
         [t.battleTime, duration(game.battleMs)], [t.reference, duration(referenceTime(game.book))],
         [t.casts, game.casts], [t.multi, game.multi], [t.best, settings.best]]) +
-      '<h3>' + t.healthLost + '</h3>' + rows([
+      '</section><section><h3>' + t.healthLost + '</h3>' + rows([
         [t.contact, contact + ' HP · ' + contactPercent + '%'],
         [t.attack, attack + ' HP · ' + (total ? 100 - contactPercent : 0) + '%']]) +
       '<h3>' + t.chantOrder + '</h3><div class="result-chant">' + game.book.ids.map(id =>
-        '<p>' + verse(id) + '</p>').join('') + '</div><p class="result-tip">' + tip + '</p><h3>' +
-      t.rank + ' · 30</h3><div id="receipt" role="status"></div><div id="top"></div></div>',
+        '<p>' + verse(id) + '</p>').join('') + '</div><p class="result-tip">' + tip + '</p></section><section class="result-ranking"><h3>' +
+      t.rank + ' · 30</h3><div id="receipt" role="status"></div><div id="top"></div></section></div>',
   );
   const status = $("receipt");
   status.dataset.run = runId;
@@ -724,14 +703,7 @@ function result() {
     if (v === "pending") status.textContent = t.scorePending;
     if (v === "unavailable") status.textContent = t.wait;
   });
-  void showRanking($("top"), 0, 30);
-}
-function shareResult() {
-  const previous = screen;
-  screen = "result";
-  const a = share();
-  screen = previous;
-  return a;
+  void showRanking($("top"));
 }
 let binding = null;
 document.addEventListener("click", async (e) => {
@@ -739,13 +711,13 @@ document.addEventListener("click", async (e) => {
   if (!button || button.disabled || busy) return;
   const [a, val] = button.dataset.do.split(":");
   const i = Number(val);
-  score.unlock();
   score.cue("tap");
   if (a === "home") {
     binding = null;
     notice = "";
     home();
-  } else if (a === "lang")
+  } else if (a === "share") openShare();
+  else if (a === "lang")
     page(
       "lang",
       "language",
@@ -766,7 +738,7 @@ document.addEventListener("click", async (e) => {
   } else if (a === "retry" && screen === "result") book("retry-confirm");
   else if (a === "result" && screen === "retry-confirm") result();
   else if (a === "choose") {
-    ids = [...(record?.ids || [])];
+    ids = [];
     notice = "";
     edit();
   } else if (a === "edit") edit();
@@ -785,44 +757,23 @@ document.addEventListener("click", async (e) => {
     edit();
   } else if (a === "confirm") book("confirm");
   else if (a === "seal" && screen === "confirm") {
-    busy = true;
-    button.disabled = true;
-    try {
-      record = await seal(ids);
-      notice = "";
-      score.cue("seal");
-      book("done");
-    } catch {
-      notice = t.savefail;
-      book("confirm");
-    } finally {
-      busy = false;
-    }
-  } else if (a === "book") book();
-  else if (a === "start") await start();
+    notice = "";
+    score.cue("seal");
+    book("done");
+  } else if (a === "start") await start();
   else if (a === "help")
     page(
       "help",
       t.help,
       '<article class="paper rules"><h3>' + t.choose + '</h3><p>' + t.tradeoff +
-      '</p><p>' + t.move + '</p><p>' + tutorialText(lang).contact.split("|")[1] + '</p><h3>' + t.attack +
+      '</p><p>' + tutorialText(lang).move.split("|")[1] + '</p><p>' + t.move + '</p><p>' + tutorialText(lang).contact.split("|")[1] + '</p><h3>' + t.attack +
       '</h3><ul>' + [t.bird, t.fire, t.stone, t.bell].map(v => '<li>' + v + '</li>').join("") +
       '</ul><p>WAVE 5 / 10 · BOSS</p><h3>' + t.score + '</h3><p>' + t.scoreRule + '</p></article>',
     );
   else if (a === "settings") options();
-  else if (a === "rank") rank(i || 0);
   else if (a === "key") {
     binding = i;
     button.textContent = "…";
-  } else if (a === "export" && record) {
-    const url = URL.createObjectURL(
-        new Blob([JSON.stringify(record)], { type: "application/json" }),
-      ),
-      a = document.createElement("a");
-    a.href = url;
-    a.download = "mojisu-spellbook.json";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 8000);
   } else if (a === "resume") resume();
   else if (a === "retire?" && screen === "pause")
     modal(t.retire + "?", btn("resume", t.resume) + btn("retire", t.retire));
@@ -838,7 +789,7 @@ document.addEventListener("input", (e) => {
     persist();
   }
 });
-document.addEventListener("change", async (e) => {
+document.addEventListener("change", (e) => {
   if (e.target.dataset.setting) {
     const k = e.target.dataset.setting;
     settings[k] = k === "mute" ? !e.target.checked : e.target.checked;
@@ -849,28 +800,14 @@ document.addEventListener("change", async (e) => {
     }
     persist();
   }
-  if (e.target.id === "import" && screen === "settings" && e.target.files?.length && !busy) {
-    busy = true;
-    try {
-      const f = e.target.files[0];
-      if (f.size > 3000) throw Error();
-      record = await restore(await f.text());
-      notice = "";
-      ids = [...record.ids];
-      edit();
-    } catch {
-      notice = t.savefail;
-      options();
-    } finally {
-      busy = false;
-    }
-  }
 });
 $("pause").onclick = pause;
 const pad = $("pad"),
   stick = $("stick");
 pad.onpointerdown = (e) => {
-  if (screen !== "battle" || tutorial.active || stickId !== null) return;
+  if (e.pointerType === "mouse" || screen !== "battle" || tutorial.active || stickId !== null) return;
+  mouseTarget = null;
+  arena.dataset.pointer = "touch";
   try {
     pad.setPointerCapture(e.pointerId);
   } catch {
@@ -896,6 +833,12 @@ for (const kind of ["pointerup", "pointercancel", "lostpointercapture"])
   pad.addEventListener(kind, (e) => {
     if (e.pointerId === stickId) resetInput();
   });
+arena.addEventListener("pointermove", (event) => {
+  if (event.pointerType !== "mouse" || screen !== "battle" || tutorial.active || stickId !== null) return;
+  if (arena.dataset.pointer !== "mouse") arena.dataset.pointer = "mouse";
+  mouseTarget = event.target.closest("button") ? null : world.floorAt(event.clientX, event.clientY);
+});
+arena.addEventListener("pointerleave", () => { mouseTarget = null; });
 arena.oncontextmenu = (e) => e.preventDefault();
 document.addEventListener("keydown", (e) => {
   if (tutorial.active || e.isComposing || e.target.matches("input,select,textarea")) return;
@@ -926,6 +869,7 @@ document.addEventListener("keydown", (e) => {
       e.code,
     )
   ) {
+    mouseTarget = null;
     pressed.add(e.code);
     e.preventDefault();
   }
@@ -944,13 +888,13 @@ document.addEventListener("visibilitychange", () => {
     pause();
   }
 });
-try {
-  record = await readContract();
-} catch {
-  notice = t.savefail;
+for (const event of ["pointerup", "click", "keydown"])
+  document.addEventListener(event, score.unlock, { capture: true, passive: true });
+if (location.hash === "#ranking") location.replace(rankingUrl);
+else {
+  home();
+  score.unlock();
+  void connect();
 }
-void connect();
-if (location.hash === "#ranking") rank();
-else home();
 if ("serviceWorker" in navigator)
   navigator.serviceWorker.register("./sw.js").catch(() => {});

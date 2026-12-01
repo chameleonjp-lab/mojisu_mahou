@@ -1,4 +1,4 @@
-import { castInterval, types } from "./battle.mjs";
+import { castInterval, types, verseParts } from "./battle.mjs";
 
 export function chantAt(book, charge, interval = book.interval) {
   let index = Math.min(book.length - 1, Math.floor(charge * book.length / interval));
@@ -38,7 +38,17 @@ export function createBattleLabels(arena) {
         lastText = "";
       }
       if (text !== lastText || viewport !== w) {
-        bubble.textContent = text;
+        bubble.replaceChildren();
+        let remaining = text.length;
+        for (const part of verseParts[g.book.ids[line]]) {
+          if (!remaining) break;
+          if (bubble.childElementCount) bubble.append(document.createElement("wbr"));
+          const span = document.createElement("span");
+          span.className = "verse-part";
+          span.textContent = part.slice(0, remaining);
+          bubble.append(span);
+          remaining -= span.textContent.length;
+        }
         measuredWidth = bubble.offsetWidth;
         measuredHeight = bubble.offsetHeight;
         lastText = text;

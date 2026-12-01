@@ -8,6 +8,7 @@ const mime = {
   ".mjs": "text/javascript",
   ".css": "text/css",
   ".html": "text/html",
+  ".jpg": "image/jpeg",
   ".webp": "image/webp",
   ".woff": "font/woff",
 };
@@ -71,7 +72,39 @@ const mime = {
         .locator('[data-do="' + action + '"]')
         .first()
         .click();
+    await page.addInitScript(() => {
+      const NativeAudio = window.AudioContext || window.webkitAudioContext;
+      window.AudioContext = class extends NativeAudio {
+        constructor(...args) { super(...args); window.gameAudio = this; }
+      };
+    });
     await page.goto(base);
+    await page.waitForFunction(() => Boolean(window.gameAudio));
+    await page.locator("h1").tap();
+    await page.waitForFunction(() => window.gameAudio.state === "running");
+    const ranking = "https://chameleonjp-lab.github.io/chameleonjp_lab/ranking.html?game=mojisu_mahou";
+    const gameUrl = "https://chameleonjp-lab.github.io/mojisu_mahou/";
+    // Intercept the composer in the new tab. No test publishes a post.
+    await context.route("https://x.com/intent/tweet?*", route => route.fulfill({body:"composer"}));
+    async function checkShare(resultText) {
+      const [composer] = await Promise.all([context.waitForEvent("page"), act("share")]);
+      await composer.waitForLoadState();
+      const link = new URL(composer.url());
+      assert.equal(link.origin + link.pathname, "https://x.com/intent/tweet");
+      assert.equal(link.searchParams.get("url"), gameUrl);
+      assert(link.searchParams.get("text").includes(resultText));
+      await composer.close();
+      assert.equal(page.url(), base);
+      assert.equal(await page.getByRole("link", {name:"ランキング"}).getAttribute("href"), ranking);
+    }
+    await checkShare("夜の塔");
+    const card = await page.locator('meta[property="og:image"]').getAttribute("content");
+    assert.equal(await page.locator('meta[name="twitter:image"]').getAttribute("content"), card);
+    const imageSize = await page.evaluate(async path => {
+      const img = new Image(); img.src = path; await img.decode();
+      return [img.naturalWidth, img.naturalHeight];
+    }, new URL(card).pathname);
+    assert.deepEqual(imageSize, [1200, 630]);
     await page.locator(".home-stage canvas").waitFor();
     const read = async (step) => {
       const dialog = page.locator('.tutorial[open][data-step="' + step + '"]');
@@ -148,17 +181,14 @@ const mime = {
         .evaluate((line) => getComputedStyle(line).opacity),
       "1",
     );
-    const transfer = await page.evaluate(async () =>
-      JSON.stringify(await (await import("./js/contract.js")).readContract()),
-    );
     assert((await page.evaluate(() => window.flames)).includes("ink-flame"));
     assert((await page.evaluate(() => window.flames)).includes("ink-unflame"));
     await page.reload();
     await act("choose");
-    assert.equal(await page.locator(".lines li").count(), 3);
+    assert.equal(await page.locator(".lines li").count(), 0);
     // The short chant reaches its first target before a floor warning; the longer
     // training run below covers both kinds of enemy damage.
-    for (const i of [2,3,4,5]) await act("phrase:" + i);
+    await act("phrase:5");
     await act("confirm");
     await act("seal");
     await act("start");
@@ -186,11 +216,17 @@ const mime = {
       r => /assets\/(twilight|spellweaver)\.webp/.test(r.name)
     )), false);
     const bounds = await page.locator("#stick").boundingBox();
-    await page.mouse.move(bounds.x + 25, bounds.y + 25);
-    await page.mouse.down();
-    await page.mouse.move(bounds.x + 65, bounds.y + 15);
+    // Synthesize a touch drag with the same pointer events as the pad.
+    const pad = page.locator("#pad");
+    await pad.evaluate(el => {
+      // Synthetic contacts do not have a browser-owned capture slot.
+      el.setPointerCapture = () => {};
+    });
+    const contact = {pointerId:11, pointerType:"touch", bubbles:true};
+    await pad.dispatchEvent("pointerdown", {...contact, clientX:bounds.x + 25, clientY:bounds.y + 25});
+    await pad.dispatchEvent("pointermove", {...contact, clientX:bounds.x + 65, clientY:bounds.y + 15});
     await page.locator("#speed").waitFor({state:"hidden"});
-    await page.mouse.up();
+    await pad.dispatchEvent("pointerup", contact);
     await page.locator("#speed").waitFor();
     await page.locator("#remaining").getByText("発動待ち", {exact:true}).waitFor();
     await page.locator("#wave-clear").waitFor({timeout:60000});
@@ -207,6 +243,8 @@ const mime = {
     await act("retire?");
     await act("retire");
     await page.locator("#top").waitFor();
+    const points = (await page.locator(".result-panel header h2").innerText()).trim();
+    await checkShare("WAVE 2/10 · " + points);
     const beforeRetry = await page.locator(".result-chant").innerText();
     await act("retry");
     await act("result");
@@ -220,7 +258,7 @@ const mime = {
     for (let i = 0; i < 3; i++) {
       await act("choose");
       assert.equal(await page.locator("dialog[open]").count(), 0);
-      if (i === 0) await act("phrase:1");
+      await act("phrase:" + i);
       await act("confirm");
       await act("seal");
       await act("start");
@@ -237,37 +275,26 @@ const mime = {
       tab = await second.newPage();
     await tab.goto(base);
     await tab.locator('[data-do="settings"]').click();
-    await tab.locator("#import").setInputFiles({
-      name: "book.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(transfer),
-    });
+    assert.equal(await tab.locator('input[type="file"], [data-do="export"]').count(), 0);
+    await tab.locator('[data-do="home"]').click();
+    await tab.locator('[data-do="choose"]').click();
     await tab.locator(".skip-guide").click();
-    assert.equal(await tab.locator(".lines li").count(), 3);
+    await tab.locator('[data-do="phrase:1"]').click();
     await tab.locator('[data-do="confirm"]').click();
     await tab.locator('[data-do="seal"]').click();
     await tab.locator('.seal [data-do="start"]:enabled').waitFor();
-    assert.equal(
-      await tab
-        .locator(".bookline")
-        .last()
-        .evaluate((line) => line.getAnimations().length),
-      0,
-    );
-    await tab.evaluate(async (data) => {
-      const c = await import("./js/contract.js");
-      const record = await c.restore(data);
-      const results = await Promise.all([c.seal([0]), c.seal([8])]);
-      if (results[0].ids[0] !== 0 || results[1].ids[0] !== 8)
-        throw Error("concurrent selections interfered");
-      let rejected = false;
-      try {
-        await c.restore(JSON.stringify({ ...record, ids: [0] }));
-      } catch {
-        rejected = true;
-      }
-      if (!rejected) throw Error("modified contract accepted");
-    }, transfer);
+    assert.equal(await tab.locator(".bookline").last().evaluate(line => line.getAnimations().length), 0);
+    await tab.locator('[data-do="start"]').click();
+    await tab.locator("#speed").waitFor();
+    assert.equal(await tab.locator("#stick").isVisible(), false);
+    // A small floor target should start walking on hover, then allow standing
+    // recovery at the destination without another pointer event or a click.
+    const bubble = await tab.locator(".spell-speech").boundingBox();
+    assert(bubble);
+    const size = tab.viewportSize();
+    await tab.mouse.move(size.width * .57, size.height * .56);
+    await tab.locator("#speed").waitFor({state:"hidden"});
+    await tab.locator("#speed").waitFor();
     await second.close();
     // A long chant allows an enemy attack, a full second of healing, then contact.
     // Record the border at the actual frame of each hit, even when a lesson opens.
@@ -322,54 +349,35 @@ const mime = {
     const visual = await browser.newPage();
     await require("./support/battle-view.cjs")(visual, base);
     await visual.close();
+    // Old books can remain in the browser. Starting or confirming a spell no
+    // longer accesses the book database, even if the browser rejects opening it.
     const fresh = await browser.newContext();
-    const pair = await Promise.all([fresh.newPage(), fresh.newPage()]);
-    await Promise.all(pair.map((p) => p.goto(base)));
-    const winners = await Promise.all(
-      pair.map((p, i) =>
-        p.evaluate(
-          async (n) => (await (await import("./js/contract.js")).seal([n])).key,
-          i,
-        ),
-      ),
-    );
-    assert.notEqual(winners[0], winners[1]);
+    await fresh.addInitScript(() => {
+      window.bookOpens = 0;
+      const open = IDBFactory.prototype.open;
+      IDBFactory.prototype.open = function(name, ...args) {
+        if (name === "mojisu-mahou-v1") {
+          window.bookOpens++;
+          throw new Error("book storage unavailable");
+        }
+        return open.call(this, name, ...args);
+      };
+      localStorage.setItem("mojisu-settings-v1", JSON.stringify({ best:0, mute:true }));
+    });
+    const visitor = await fresh.newPage();
+    await visitor.goto(base);
+    await visitor.locator('[data-do="choose"]').click();
+    assert.equal(await visitor.locator(".lines li").count(), 0);
+    await visitor.locator('[data-do="phrase:0"]').click();
+    await visitor.locator('[data-do="confirm"]').click();
+    await visitor.locator('[data-do="seal"]').click();
+    await visitor.locator('.seal [data-do="start"]:enabled').waitFor();
+    assert.equal(await visitor.evaluate(() => window.bookOpens), 0);
     await fresh.close();
-    // Both slots used by older versions may be the only book on the device.
-    // An existing player gets an editable spell and skips the first-run guide.
-    for (const [i, slot] of ["contract", "pending"].entries()) {
-      const legacy = await browser.newContext(), oldTab = await legacy.newPage();
-      await oldTab.goto(base);
-      await oldTab.locator('[data-do="choose"]').waitFor();
-      await oldTab.evaluate(async ({slot, transfer}) => {
-        const db = await new Promise(resolve => {
-          const open = indexedDB.open("mojisu-mahou-v1", 1);
-          open.onsuccess = () => resolve(open.result);
-        });
-        await new Promise((resolve, reject) => {
-          const tx = db.transaction("books","readwrite");
-          tx.objectStore("books").put(JSON.parse(transfer), slot);
-          tx.oncomplete = resolve;
-          tx.onabort = () => reject(tx.error);
-        });
-        localStorage.setItem("mojisu-settings-v1", JSON.stringify({best:0}));
-        db.close();
-      }, {slot, transfer});
-      await oldTab.reload();
-      await oldTab.locator('[data-do="choose"]').click();
-      assert.equal(await oldTab.locator(".tutorial[open]").count(), 0);
-      assert.equal(await oldTab.locator(".lines li").count(), 3);
-      await oldTab.locator('.shelf [data-do="phrase:' + i + '"]').click();
-      await oldTab.locator('[data-do="confirm"]').click();
-      await oldTab.locator('[data-do="seal"]').click();
-      await oldTab.locator('.seal [data-do="start"]:enabled').waitFor();
-      assert.equal(await oldTab.locator(".bookline").count(), 4);
-      await legacy.close();
-    }
     assert.deepEqual(errors, []);
     console.log(
       engine +
-        ": normal UI, repeat plays, rotation, translation, simultaneous contracts and travel copy passed.",
+        ": normal UI, repeat plays, rotation, translation, mouse and touch movement, sharing and in-memory chants passed.",
     );
   } finally {
     await browser.close();

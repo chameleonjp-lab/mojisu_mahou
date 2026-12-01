@@ -1,5 +1,5 @@
 import * as T from "../vendor/three.module.min.js";
-import { types } from "./battle.mjs";
+import { arenaRadius, types } from "./battle.mjs";
 import { mage, monster, animateFigure } from "./figures.js";
 import { tiledRoof, addSkyline } from "./tower.js";
 import { createEffects } from "./effects.js";
@@ -176,9 +176,21 @@ export function makeWorld(canvas) {
     projected.set(x, y, z).project(camera);
     return { x: (projected.x + 1) * lastW / 2, y: (1 - projected.y) * lastH / 2 };
   }
+  const ray = new T.Raycaster(), pointer = new T.Vector2(), hit = new T.Vector3();
+  const floor = new T.Plane(new T.Vector3(0, 1, 0), 0);
+  function floorAt(clientX, clientY) {
+    if (!lastW || !lastH) return null;
+    const rect = canvas.getBoundingClientRect();
+    pointer.set((clientX - rect.left) / rect.width * 2 - 1, 1 - (clientY - rect.top) / rect.height * 2);
+    ray.setFromCamera(pointer, camera);
+    if (!ray.ray.intersectPlane(floor, hit)) return null;
+    hit.clampLength(0, arenaRadius);
+    return { x: hit.x, z: hit.z };
+  }
   let lastW = 0,
     lastH = 0,
     lastRatio = 0;
+  const mouseScreen = matchMedia("(hover: hover) and (pointer: fine)");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   function render(g, dt, movement, low, calm) {
     calm = calm || reducedMotion.matches;
@@ -229,13 +241,17 @@ export function makeWorld(canvas) {
     for (const e of g.enemies) {
       if (e.type === "M" || e.type === "Z") keepVisible(e.x, 4, e.z, .78);
     }
+    // On larger screens show the entire roof in a stationary view, so the
+    // ground under the mouse stays in place as the mage approaches it.
+    const fullRoof = mouseScreen.matches || (w >= 740 && h >= 600);
+    if (fullRoof) halfWidth = Math.max(10.4, 7.5 * aspect);
     const size = halfWidth / aspect;
     camera.left = -halfWidth;
     camera.right = halfWidth;
     camera.top = size;
     camera.bottom = -size;
     camera.updateProjectionMatrix();
-    const x = cameraX, z = g.player.z * .74;
+    const x = fullRoof ? 0 : cameraX, z = fullRoof ? 0 : g.player.z * .74;
     camera.position.set(x, 11, z + 16);
     camera.lookAt(x, 0.25, z - 1.35);
     if (gate.root.visible) gate.root.rotation.y = Math.atan2(x - gate.root.position.x, z + 16 - gate.root.position.z);
@@ -309,5 +325,5 @@ export function makeWorld(canvas) {
     const p = actors.get(e.id).model.position;
     return project(p.x, e.type === "M" ? 3.85 : 3.98, p.z);
   }
-  return { render, project, bossHead, reset };
+  return { render, project, floorAt, bossHead, reset };
 }
