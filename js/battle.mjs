@@ -6,20 +6,22 @@ import {
 } from "./patterns.mjs";
 export { touches };
 
-export const phrases = [
-  "火の粉よ",
-  "闇を照らせ",
-  "夜空を渡る銀の風よ",
-  "眠れる雷を呼び覚ませ",
-  "我が指先に集え",
-  "約束の星よ",
-  "夜の鐘を今鳴らせ",
-  "月影に眠る古き声よ",
-  "失われた空の名を呼べ",
-  "幾千の星よこの地に降り注げ",
-  "忘れられた古い塔の鐘を鳴らせ",
-  "この杖の先から夜を切り開け",
+// Soft breaks are for display only. Counting and combat use the joined spell.
+export const verseParts = [
+  ["火の粉よ"],
+  ["闇を", "照らせ"],
+  ["夜空を渡る", "銀の風よ"],
+  ["眠れる雷を", "呼び覚ませ"],
+  ["我が指先に", "集え"],
+  ["約束の星よ"],
+  ["夜の鐘を", "今鳴らせ"],
+  ["月影に眠る", "古き声よ"],
+  ["失われた", "空の名を", "呼べ"],
+  ["幾千の星よ", "この地に", "降り注げ"],
+  ["忘れられた", "古い塔の", "鐘を鳴らせ"],
+  ["この杖の先から", "夜を切り開け"],
 ];
+export const phrases = verseParts.map(parts => parts.join(""));
 export function spell(ids) {
   if (
     !Array.isArray(ids) ||
@@ -119,11 +121,12 @@ export function nextWave(g) {
   spawn(g);
 }
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+export const arenaRadius = 8.7;
 function advance(p, dx, dz) {
   const x = p.x + dx,
     z = p.z + dz;
   const lengthSquared = x * x + z * z;
-  const k = lengthSquared > 8.7 * 8.7 ? 8.7 / Math.sqrt(lengthSquared) : 1;
+  const k = lengthSquared > arenaRadius * arenaRadius ? arenaRadius / Math.sqrt(lengthSquared) : 1;
   p.x = x * k;
   p.z = z * k;
 }

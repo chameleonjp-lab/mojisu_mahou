@@ -326,7 +326,7 @@ export function createScore({
   function setHidden(value) {
     hidden = Boolean(value);
     sync();
-    if (!hidden) wake();
+    if (!hidden) unlock();
   }
   function visibility() { setHidden(page.hidden); }
   page?.addEventListener("visibilitychange", visibility);

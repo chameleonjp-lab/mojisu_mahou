@@ -1,5 +1,6 @@
 export const slug = "mojisu_mahou",
-  canonical = "https://chameleonjp-lab.github.io/mojisu_mahou/";
+  canonical = "https://chameleonjp-lab.github.io/mojisu_mahou/",
+  rankingUrl = "https://chameleonjp-lab.github.io/chameleonjp_lab/ranking.html?game=" + slug;
 const host = "https://mlpnjgezrnhdxsxolyzj.supabase.co/rest/v1/",
   apikey = "sb_publishable_drzcy0v97knU6FgjqSgBHw_0A9XPdFM";
 const prefix = "mojisu-lab:v1:",

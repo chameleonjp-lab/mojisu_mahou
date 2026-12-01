@@ -141,7 +141,7 @@ a:focus-visible {
   background: #202033cc;
   font-size: 0.86rem;
 }
-.share {
+.x-share {
   background: #111 !important;
   color: white !important;
 }
@@ -228,8 +228,6 @@ select {
   flex-wrap: wrap;
   opacity: 0.8;
 }
-  flex-basis: 100%;
-}
 .shelf button {
   display: flex;
   justify-content: space-between;
@@ -252,7 +250,7 @@ select {
   gap: 3px;
   border-bottom: 1px solid #aa947744;
 }
-.lines span {
+.lines .verse-text {
   flex: 1;
   font-family: var(--serif);
   font-weight: bold;
@@ -478,7 +476,7 @@ td {
   color: #32263e; background: linear-gradient(125deg, #fffbee, #f7e4c6);
   box-shadow: inset 0 0 0 2px #fff4d8, inset 0 0 0 3px #ccab75, 0 2px 5px #1b193c80;
   font: 700 clamp(15px, 3.8vw, 19px)/1.55 "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", serif;
-  letter-spacing: .035em; overflow-wrap: anywhere;
+  letter-spacing: .035em; overflow-wrap: break-word;
 }
 .spell-speech::after {
   content: ""; position: absolute; bottom: -6px; left: var(--tail, 15px);
@@ -820,7 +818,7 @@ td {
 }
 .dock-stats { flex: 1; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
 .dock-stats small, .dock-stats b { display: block; }
-.dock-stats small { color: #e5cfaa; font-size: .72rem; overflow-wrap: anywhere; }
+.dock-stats small { color: #e5cfaa; font-size: .72rem; overflow-wrap: break-word; }
 .dock-stats b { font: 700 1.2rem/1.3 Georgia,serif; font-variant-numeric: tabular-nums; }
 .weave-dock button { margin: 0; min-height: 44px; }
 .stat-changed { animation: stat-flare .55s ease-out; }
@@ -865,4 +863,60 @@ td {
 .soft-effects .healthline, .soft-effects .healthline.critical #hpfill, .soft-effects .stat-changed, .soft-effects .seal .bookline { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   #hit-edge { border: 2px solid #c57b80; box-shadow: none; }
+}
+
+/* Keep units, controls and chant fragments together, while allowing whole
+   buttons and phrases to move to the next line on smaller screens. */
+.verse-part, .wave-no, .stats b, .dock-stats b, .result-rows dd,
+#health > span, #wave, .pagehead button { white-space: nowrap; }
+.verse-part { display: inline-block; }
+.verse-text small { overflow-wrap: anywhere; }
+.pagehead { gap: 12px; }
+.pagehead h2, .hero h1 { min-width: 0; overflow-wrap: break-word; text-wrap: balance; }
+.pagehead button { flex: none; }
+.hero p, .panel p, .paper p, .guide-page p, .tradeoff, .result-tip { text-wrap: pretty; line-break: strict; }
+:lang(ja):is(.hero p,.panel p,.paper p,.guide-page p,.tradeoff,.dock-stats small) {
+  word-break: auto-phrase;
+}
+.hero p:lang(ja) { word-break: keep-all; overflow-wrap: break-word; }
+.foot > *, .actions > * { max-width: 100%; width: max-content; text-wrap: balance; }
+.hud #clock.ready strong { word-break: normal; text-wrap: balance; }
+.result-panel header h2 { font-variant-numeric: tabular-nums; }
+#keys button { margin: 0 4px 4px 0; }
+#arena[data-pointer="mouse"] #stick { display: none; }
+@media (pointer: fine) and (hover: hover) {
+  #arena:not([data-pointer="touch"]) #stick { display: none; }
+  #arena { cursor: crosshair; }
+}
+@media (min-width: 700px) and (orientation: portrait) {
+  .home { grid-template: auto minmax(300px, 1fr) auto auto / 1fr; }
+  .home-stage { grid-column: 1; grid-row: 2; min-height: 300px; }
+  .home .hero, .home .foot { grid-column: 1; width: min(100%, 740px); margin-inline: auto; padding-inline: 5vw; }
+  .home .hero { grid-row: 3; padding-block: 12px 20px; }
+  .home .foot { grid-row: 4; }
+}
+@media (min-width: 700px) and (min-height: 601px) {
+  .home, .page { min-height: 100dvh; }
+  .scriptorium { height: 100dvh; }
+  .scriptorium .frame { max-width: 1320px; height: 100%; display: flex; flex-direction: column; gap: 8px; }
+  .edit-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .grimoire-head { flex: none; height: clamp(84px, 13dvh, 150px); margin-bottom: 6px; }
+  .grimoire { flex: 1; min-height: 0; align-items: stretch; }
+  .scriptorium .leaf { overflow-y: auto; overscroll-behavior: contain; }
+  .to-weave { display: none; }
+  .weave-dock { flex: none; }
+  .page:has(.result-panel) .frame { max-width: 1140px; }
+  .result-panel { max-width: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(18px, 4vw, 60px); }
+  .result-panel header, .result-ranking { grid-column: 1 / -1; }
+  .hud { max-width: 850px; margin-inline: auto; }
+}
+@media (max-width: 460px) {
+  .home .foot { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .home .foot > * { width: 100%; }
+  .home-stage { height: clamp(145px, 35svh, 380px); }
+  .weave-dock { flex-wrap: wrap; }
+  .dock-stats { flex: 1 1 180px; }
+  .bound-leaf .lines li { display: grid; grid-template-columns: auto repeat(3, minmax(38px, auto)) 1fr; }
+  .bound-leaf .lines .verse-text { grid-column: 2 / -1; }
+  .bound-leaf .lines button:first-of-type { grid-column: 2; }
 }
