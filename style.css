@@ -726,7 +726,8 @@ td {
   .home .hero { padding-top: 7px; padding-bottom: 6px; }
   .home h1 { font-size: clamp(32px,6vw,53px); }
   .home .hero p { line-height: 1.38; }
-  .grimoire-head { height: 100px; }
+  .grimoire-head { height: 112px; }
+  .grimoire-head h2 { font-size: clamp(28px, 4.75vw, 39px); }
 }
 .source-leaf { position: relative; }
 .source-leaf::after {
