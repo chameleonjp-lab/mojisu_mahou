@@ -180,7 +180,17 @@ const assert = require("node:assert/strict");
       await page.locator("#top").getByText("月", { exact: true }).count(),
       0,
     );
+    await act("retry");
+    await act("result");
+    await page.locator("#receipt").getByText(/通信が戻ったら/).waitFor();
+    await act("retry");
     releaseScore();
+    await page.waitForFunction(() =>
+      !Object.keys(localStorage).some(key => key.startsWith("mojisu-lab:v1:result:")));
+    await act("result");
+    await page.locator("#receipt").getByText("✓ スコア").waitFor();
+    await act("retry");
+    await act("result");
     await page.locator("#receipt").getByText("✓ スコア").waitFor();
     await page
       .locator("#top tr")

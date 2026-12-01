@@ -141,6 +141,10 @@ const mime = {
       assert(rect && rect.y >= 0 && rect.y + rect.height <= height + 1 && rect.x >= 0 && rect.x + rect.width <= width + 1);
     };
     await onScreen(dock);
+    for (const width of [680, 681, 690, 699, 700, 768]) {
+      await page.setViewportSize({width, height:810});
+      await onScreen(dock);
+    }
     await page.setViewportSize({width:874, height:402});
     await onScreen(dock);
     const panes = await page.locator(".leaf").evaluateAll(els => els.map(e =>
@@ -152,8 +156,14 @@ const mime = {
     for (const i of [4, 9, 10, 11]) await act("phrase:" + i);
     for (const i of [2, 3, 4]) await act("phrase:" + i);
     assert((await page.locator(".stats").innerText()).includes("156"));
-    await act("up:1");
-    await act("down:0");
+    const order = page.locator(".lines li .verse-text");
+    const originalOrder = await order.allTextContents();
+    await page.locator('[data-do="up:1"]').focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await order.first().textContent(), originalOrder[1]);
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.do), "down:0");
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await order.allTextContents(), originalOrder);
     await act("confirm");
     await read("confirm");
     await act("edit");
@@ -271,7 +281,7 @@ const mime = {
     await act("lang");
     await act("locale:en");
     assert((await page.locator("h1").innerText()).includes("Spellweaver"));
-    const second = await browser.newContext({ reducedMotion: "reduce" }),
+    const second = await browser.newContext({ reducedMotion: "reduce", locale:"en-US", serviceWorkers:"block" }),
       tab = await second.newPage();
     await tab.goto(base);
     await tab.locator('[data-do="settings"]').click();
@@ -284,7 +294,28 @@ const mime = {
     await tab.locator('[data-do="seal"]').click();
     await tab.locator('.seal [data-do="start"]:enabled').waitFor();
     assert.equal(await tab.locator(".bookline").last().evaluate(line => line.getAnimations().length), 0);
+    // Hide the page while the first battle renderer is still downloading.
+    let requested, release;
+    const loading = new Promise(resolve => { requested = resolve; });
+    const ready = new Promise(resolve => { release = resolve; });
+    await tab.route("**/js/world.js", async route => {
+      requested();
+      await ready;
+      await route.continue();
+    });
     await tab.locator('[data-do="start"]').click();
+    await loading;
+    await tab.evaluate(() => {
+      Object.defineProperty(document, "hidden", {configurable:true, value:true});
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    release();
+    await tab.getByRole("dialog", {name:"Paused", exact:true}).waitFor();
+    await tab.evaluate(() => {
+      delete document.hidden;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await tab.locator('[data-do="resume"]').click();
     await tab.locator("#speed").waitFor();
     assert.equal(await tab.locator("#stick").isVisible(), false);
     // A small floor target should start walking on hover, then allow standing
@@ -295,6 +326,27 @@ const mime = {
     await tab.mouse.move(size.width * .57, size.height * .56);
     await tab.locator("#speed").waitFor({state:"hidden"});
     await tab.locator("#speed").waitFor();
+    const headX = () => {
+      const el = document.querySelector(".spell-speech");
+      return el.getBoundingClientRect().left + parseFloat(el.style.getPropertyValue("--tail"));
+    };
+    const beforeWalk = await tab.evaluate(headX);
+    await tab.keyboard.down("ArrowLeft");
+    await tab.mouse.move(size.width * .9, size.height * .55);
+    await tab.waitForFunction(left => {
+      const el = document.querySelector(".spell-speech");
+      return el.getBoundingClientRect().left + parseFloat(el.style.getPropertyValue("--tail")) < left - 12;
+    }, beforeWalk, {timeout:8000});
+    await tab.keyboard.up("ArrowLeft");
+    await tab.locator("#speed").waitFor();
+    await tab.keyboard.press("Escape");
+    const pauseDialog = tab.getByRole("dialog", {name:"Paused", exact:true});
+    await pauseDialog.waitFor();
+    assert.equal(await tab.evaluate(() => document.activeElement.dataset.do), "resume");
+    await tab.keyboard.press("Shift+Tab");
+    assert.equal(await tab.locator("#pause").evaluate(el => el === document.activeElement), false);
+    await tab.keyboard.press("Escape");
+    await pauseDialog.waitFor({state:"hidden"});
     await second.close();
     // A long chant allows an enemy attack, a full second of healing, then contact.
     // Record the border at the actual frame of each hit, even when a lesson opens.
@@ -345,6 +397,12 @@ const mime = {
     const pointRows = await pupil.locator(".result-rows").first().innerText();
     assert(pointRows.includes("−120") && pointRows.includes("5:07.50"));
     assert(damageRows.includes("4 HP · 33%") && damageRows.includes("8 HP · 67%"));
+    await tap("retry");
+    await tap("start");
+    await pupil.keyboard.down("ArrowLeft");
+    await pupil.locator('.tutorial[open][data-step="clock"]').waitFor({timeout:12000});
+    await pupil.keyboard.up("ArrowLeft");
+    await pupil.locator(".skip-guide").click();
     await training.close();
     const visual = await browser.newPage();
     await require("./support/battle-view.cjs")(visual, base);
@@ -374,6 +432,30 @@ const mime = {
     await visitor.locator('.seal [data-do="start"]:enabled').waitFor();
     assert.equal(await visitor.evaluate(() => window.bookOpens), 0);
     await fresh.close();
+
+    const preferences = await browser.newContext({locale:"ja", serviceWorkers:"block"});
+    const oldTab = await preferences.newPage();
+    await oldTab.goto(base);
+    await oldTab.evaluate(() => localStorage.setItem("mojisu-settings-v1",
+      JSON.stringify({keys:"WASD", name:42, mute:true, best:1200})));
+    await oldTab.reload();
+    await oldTab.locator('[data-do="settings"]').click();
+    assert.deepEqual(await oldTab.locator("#keys button").allTextContents(), ["↑ W", "← A", "↓ S", "→ D"]);
+    assert.equal(await oldTab.locator('[data-setting="mute"]').isChecked(), false);
+    await oldTab.locator('[data-do="home"]').click();
+    assert.equal(await oldTab.locator("#name").inputValue(), "");
+    const otherTab = await preferences.newPage();
+    await otherTab.goto(base);
+    await otherTab.evaluate(() => {
+      const saved = JSON.parse(localStorage.getItem("mojisu-settings-v1"));
+      localStorage.setItem("mojisu-settings-v1", JSON.stringify({...saved, best:3000, calm:true}));
+    });
+    await oldTab.locator("#name").fill("星");
+    const saved = await otherTab.evaluate(() => JSON.parse(localStorage.getItem("mojisu-settings-v1")));
+    assert.equal(saved.best, 3000);
+    assert.equal(saved.calm, true);
+    assert.equal(saved.name, "星");
+    await preferences.close();
     assert.deepEqual(errors, []);
     console.log(
       engine +
