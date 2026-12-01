@@ -749,7 +749,7 @@ function result() {
       btn("retry", t.retry, "primary") + btn("choose", t.choose) + btn("share", t.share, "x-share") + btn("home", t.home) + rankingLink() +
       '</div></header><section><h3>' + t.score + '</h3>' +
       rows([[t.kills, game.points.kills], [t.wavePoints, game.points.waves], [t.clearPoints, game.points.clear],
-        [t.timeBonus, game.points.time], [t.penalty, "−" + game.damagePenalty],
+        [t.timeBonus, game.points.time], [t.penalty, game.damagePenalty ? "−" + game.damagePenalty : "0"],
         [t.battleTime, duration(game.battleMs)],
         [t.casts, game.casts], [t.multi, game.multi], [t.best, settings.best]]) +
       '</section><section><h3>' + t.healthLost + '</h3>' + rows([

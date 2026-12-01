@@ -930,4 +930,4 @@ td {
 .result-summary p, .result-summary h2 { margin: .25em 0; }
 .result-summary .wave-no { letter-spacing: .08em; }
 .result-summary .result-honor { color: var(--gold); font: 700 clamp(22px, 4vw, 32px)/1.4 var(--rune); }
-.result-summary a { color: #bddfff; overflow-wrap: anywhere; }
+.result-summary a { color: #bddfff; font-size: .875rem; overflow-wrap: anywhere; }

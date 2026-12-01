@@ -275,6 +275,8 @@ const mime = {
     await page.locator("#wave").getByText("WAVE 1 / 10", {exact:true}).waitFor();
     await page.locator("#pause").click();
     await act("retire?"); await act("retire");
+    const penaltyRow = page.locator(".result-rows > div").filter({hasText:"被弾減点"});
+    assert.equal(await penaltyRow.locator("dd").innerText(), "0");
     for (let i = 0; i < 3; i++) {
       await act("choose");
       assert.equal(await page.locator("dialog[open]").count(), 0);
