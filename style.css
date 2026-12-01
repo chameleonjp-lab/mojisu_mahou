@@ -61,16 +61,10 @@ a:focus-visible {
   min-height: 100svh;
   display: flex;
   flex-direction: column;
-  background:
-    linear-gradient(
-      0deg,
-      #151626 1%,
-      #17182bfc 12%,
-      #15152744 53%,
-      transparent 78%
-    ),
-    url("assets/spellweaver.webp") 66% 34% / cover no-repeat;
-  background-color: #22223a;
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(165deg,#19182f,#3f3a55 54%,#19182a 84%);
+
 }
 .bar {
   display: flex;
@@ -162,9 +156,7 @@ select {
 }
 .page {
   min-height: 100svh;
-  background:
-    linear-gradient(120deg, #17182beb, #1d2332e8),
-    url("assets/spellweaver.webp") center/cover fixed;
+  background: radial-gradient(ellipse at 74% 0%, #494159, #252239 46%, #151526);
   padding: max(16px, env(safe-area-inset-top))
     max(4vw, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom));
 }
@@ -460,28 +452,66 @@ td {
   background: #a2aac999;
 }
 #clock {
-  position: absolute;
-  bottom: max(20px, env(safe-area-inset-bottom));
-  right: max(14px, env(safe-area-inset-right));
-  pointer-events: none;
+  min-width: 85px;
   background: #191b31ed;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 8px 12px;
-  width: min(53vw, 320px);
+  border: 1px solid #d7bd82;
+  border-radius: 6px 6px 12px 6px;
+  padding: 3px 9px 6px;
+  box-shadow: 0 2px 8px #17172966;
+  text-align: center;
 }
-#clock span {
-  display: block;
-  font: 600 0.84rem var(--serif);
+.hud {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  z-index: 3;
 }
+.vitals { flex: 1; min-width: 0; }
+.hudtop { gap: 6px; justify-content: space-between; padding-left: 7px; font-size: clamp(10px, 3.1vw, 14px); }
+.hudtop button { margin-left: 0; flex: none; }
+#boss:empty { display: none; }
 #clock strong {
-  font: 700 1.35rem var(--serif);
-  color: var(--gold);
+  font: 700 clamp(28px, 7vw, 42px)/1.1 Georgia, serif;
+  font-variant-numeric: tabular-nums;
+  color: #ffde9c;
+  white-space: nowrap;
 }
-#progress {
-  background: #b6c7ff;
+#progress { background: #9fe5ff; }
+#speech-layer, #hit-layer {
+  position: absolute; inset: 0; pointer-events: none; overflow: hidden;
+}
+#hit-layer { z-index: 2; }
+#speech-layer { z-index: 1; }
+.spell-speech {
+  position: absolute; top: 0; left: 0;
+  width: max-content; max-width: min(64%, 21em); min-width: 42px;
+  padding: 5px 13px 6px;
+  border: 1px solid #80603d; border-radius: 10px 14px 11px 5px;
+  color: #32263e; background: linear-gradient(125deg, #fffbee, #f7e4c6);
+  box-shadow: inset 0 0 0 2px #fff4d8, inset 0 0 0 3px #ccab75, 0 2px 5px #1b193c80;
+  font: 700 clamp(15px, 3.8vw, 19px)/1.55 "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", serif;
+  letter-spacing: .035em; overflow-wrap: anywhere;
+}
+.spell-speech::after {
+  content: ""; position: absolute; bottom: -6px; left: var(--tail, 15px);
+  width: 9px; height: 9px;
+  background: #f8e8cc; border-bottom: 1px solid #80603d; border-right: 1px solid #80603d;
+  transform: translateX(-50%) rotate(45deg);
+}
+.damage {
+  position: absolute; transform: translate(-50%, -100%);
+  font: bold clamp(23px, 5.6vw, 30px)/1 Georgia, serif;
+  font-variant-numeric: tabular-nums;
+  color: #ffe69d; -webkit-text-stroke: 3px #39253c;
+  paint-order: stroke fill; text-shadow: 0 2px 4px #181225;
+}
+.damage.taken { color: #ff9e99; -webkit-text-stroke-color: #451628; }
+@media (max-height: 470px) {
+  #clock strong { font-size: 29px; }
+  .spell-speech { font-size: 14px; padding: 4px 12px; }
 }
 #overlay {
+  z-index: 4;
   position: absolute;
   inset: 0;
   display: grid;
@@ -581,15 +611,126 @@ td {
     animation: none !important;
   }
 }
-#arena {
-  background:
-    linear-gradient(180deg, #40395e33, #887ca044 50%, #434561aa),
-    url("assets/twilight.webp") center 48% / cover;
+#arena { background: linear-gradient(#393755, #85708d 44%, #d5a997 70%, #4a526a); }
+
+@font-face {
+  font-family: "Grimoire Mincho";
+  src: url("assets/incantation.woff") format("woff");
+  font-weight: 700;
+  font-display: swap;
 }
-@media (max-width: 600px) {
-  .home {
-    background-position:
-      center,
-      85% top;
-  }
+:root { --rune: "Grimoire Mincho", "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif; }
+.home {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  background: radial-gradient(ellipse at 78% 37%, #645873 0%, #35334c 39%, #1b1b2c 75%);
 }
+.home .bar { grid-column: 1/-1; z-index: 1; }
+.home-stage { grid-column: 2; grid-row: 2 / 4; min-height: 310px; position: relative; overflow: hidden; }
+.home-stage canvas, .book-stage canvas { display: block; position: absolute; width: 100%; height: 100%; }
+.home .hero { grid-column: 1; grid-row: 2; align-self: center; padding: 28px 2vw 22px 6vw; margin: 0; }
+.home h1 { font: 700 clamp(40px, 6.7vw, 100px)/1.15 var(--rune); color: #ffe9bb; }
+.home .foot { grid-column: 1; grid-row: 3; padding-right: 0; }
+.verse-text > [lang="ja"], .spell-speech { font-family: var(--rune); }
+.scriptorium {
+  padding: max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(26px, env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  background: radial-gradient(ellipse at 60% 10%, #4b445b, #292840 34%, #161827 75%);
+}
+.scriptorium .frame { max-width: 960px; }
+.grimoire-head {
+  position: relative; isolation: isolate; height: clamp(135px, 19vw, 182px); overflow: hidden;
+  border-bottom: 1px solid #d2b78870; margin-bottom: 13px;
+  background: radial-gradient(ellipse at 74% 61%, #ac805733, transparent 60%);
+}
+.grimoire-head > button { position: relative; z-index: 1; font-size: .79rem; padding: 6px 14px; min-height: 40px; background: #181826ac; }
+.grimoire-head h2 {
+  position: absolute; bottom: 12px; left: clamp(6px, 2vw, 20px); margin: 0;
+  color: #ffeac0; font: 700 clamp(29px, 6.8vw, 52px)/1.22 var(--rune);
+  letter-spacing: .065em; text-shadow: 0 2px 8px #1a142a;
+}
+.book-stage { position: absolute; right: 0; top: 0; bottom: 0; width: 50%; z-index: -1; }
+.grimoire {
+  display: grid; grid-template-columns: 1.2fr 1fr; align-items: start;
+  border: 2px solid #8c7049; border-radius: 8px 13px 12px 8px;
+  padding: 5px; background: #38293a;
+  box-shadow: 0 3px 0 #8f7457, 0 6px 0 #332b3b, 0 12px 30px #11132380;
+}
+.leaf { min-width: 0; padding: clamp(13px, 2.6vw, 26px); }
+.source-leaf {
+  color: #3a2934; border-radius: 3px 2px 2px 5px;
+  background: linear-gradient(90deg,#cbb18e 0%,#efdbba 3%,#f6e8c9 48%,#eedbb7 92%,#c8ac87 100%);
+}
+.leaf-heading {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 42px; gap: 10px; margin-bottom: 11px; border-bottom: 3px double #a68b66;
+}
+.leaf-heading h3 { margin: 0 0 5px; font: 700 clamp(19px, 4.85vw, 26px)/1.25 var(--rune); letter-spacing: .07em; }
+.to-weave, .folio-count { font: 700 15px Georgia,serif; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.to-weave { color: #4a3340; min-height: 42px; padding: 4px 8px; background: transparent; border: 0; border-radius: 0; text-decoration: underline; text-underline-offset: 4px; }
+.scriptorium .shelf { grid-template-columns: 1fr; gap: 0; }
+.scriptorium .shelf button {
+  display: grid; grid-template-columns: 25px 1fr auto; align-items: center; gap: 8px;
+  min-height: 48px; padding: 7px 6px; color: #3c2a38; border: 0; border-bottom: 1px solid #937c5b60; border-radius: 0;
+  background: transparent; font: 700 clamp(16px, 4.5vw, 20px)/1.28 var(--rune);
+  transition: background-color .15s;
+}
+.scriptorium .shelf button:hover:enabled { background: #fff1cd; }
+.scriptorium .shelf button.selected { color:#ffeec4; background: #493b51; box-shadow: inset 3px 0 #b59251; }
+.scriptorium .shelf button.selected:hover { background: #52425c; }
+.choice-seal {
+  display: grid; place-content: center; width: 22px; height: 22px;
+  border: 1px solid #9f8058; border-radius: 50%; color: #805538; font: 700 17px/1 Georgia,serif;
+}
+.selected .choice-seal { background: #edd3a1; color: #493449; }
+.shelf .letter-count { font: italic bold 15px Georgia,serif; }
+.shelf .verse-text { min-width: 0; }
+.verse-text small, .shelf .limit-reason { font: normal 12px/1.45 system-ui,sans-serif; }
+.scriptorium .shelf .limit-reason { grid-column: 2 / -1; color:#6a394a; opacity:1; }
+.scriptorium .shelf button:disabled { background: #dfceaf; color: #62575c; }
+.scriptorium .bound-leaf {
+  background: radial-gradient(ellipse at 80% 0%,#504554,#302f45 75%); color: #fff0cb; align-self: stretch;
+  border: 1px solid #ae8a57; border-radius: 1px 8px 7px 1px; scroll-margin-top: 10px;
+}
+.bound-leaf .leaf-heading { border-color:#bc9b69; }
+.bound-leaf .lines { margin: .4rem 0 1.1rem; }
+.bound-leaf .lines li { padding-block: 4px; }
+.bound-leaf .lines .verse-text { font: 700 16px/1.5 var(--rune); }
+.bound-leaf .lines button { background:#26253a; color: #f7ddb1; min-width: 38px; min-height: 44px; }
+.order-no { color: #e8c187; font: italic 700 17px Georgia,serif; padding-right: 4px; }
+.blank-verse { padding: .6rem 0 .9rem; font: 700 16px/1.75 var(--rune); }
+.bound-leaf .stats { border-color: #aa9460; }
+.bound-leaf .scale { background: repeating-linear-gradient(90deg,transparent 0 11px,#a99d8d44 12px); }
+.bound-leaf .scale i { border-color:#93d8d1; background:#7eb4bf66; }
+.bound-leaf .scale:after { color: #fff0ca; }
+.bound-leaf .primary { width: 100%; margin-top: 8px; }
+@media(max-width: 690px) and (orientation:portrait) {
+  .home { display: flex; min-height: 100svh; }
+  .home-stage { flex: 1 0 auto; min-height: 0; height: clamp(210px, 42svh, 530px); }
+  .home .hero { width: 100%; padding: 2px 6vw 14px; }
+  .home h1 { font-size: clamp(42px, 12vw, 69px); }
+  .home .hero p { margin: 6px 0 12px; line-height: 1.45; }
+  .home .foot { padding-right: 6vw; }
+}
+@media(max-width: 680px) {
+  .grimoire { grid-template-columns: 1fr; }
+  .grimoire-head { height: 123px; }
+  .grimoire-head h2 { bottom: 11px; }
+  .book-stage { width: clamp(125px, 43%, 230px); }
+  .source-leaf { border-radius: 3px 9px 1px 1px; }
+  .bound-leaf { margin-top: 4px; }
+  .scriptorium .shelf button { min-height: 47px; }
+}
+@media (max-height: 470px) and (orientation:landscape) {
+  .home-stage { min-height: 220px; }
+  .home .hero { padding-top: 7px; padding-bottom: 6px; }
+  .home h1 { font-size: clamp(32px,6vw,53px); }
+  .home .hero p { line-height: 1.38; }
+  .grimoire-head { height: 100px; }
+}
+.source-leaf { position: relative; }
+.source-leaf::after {
+  content: ""; position: absolute; pointer-events: none; inset: 5px;
+  border: 1px solid #c0a3788c; border-radius: 1px 3px 1px 2px;
+}
+.choice-seal { font-family: Georgia, "Hiragino Mincho ProN", serif; }

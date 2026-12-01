@@ -9,6 +9,7 @@ const mime = {
   ".css": "text/css",
   ".html": "text/html",
   ".webp": "image/webp",
+  ".woff": "font/woff",
 };
 (async () => {
   const server = createServer(async (req, res) => {
@@ -67,7 +68,11 @@ const mime = {
         .first()
         .click();
     await page.goto(base);
+    await page.locator(".home-stage canvas").waitFor();
     await act("edit");
+    await page.locator(".book-stage canvas").waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    assert(await page.evaluate(() => document.fonts.check('700 18px "Grimoire Mincho"','火')));
     for (const i of [3, 4, 9, 10, 11]) await act("phrase:" + i);
     const tooLong = page.locator('.shelf [data-do="phrase:6"]');
     assert(await tooLong.isDisabled());
@@ -119,6 +124,12 @@ const mime = {
         Number(document.querySelector("#remaining").textContent.split(" ")[0]) <
           13 && document.querySelector("#remaining").textContent,
     );
+    await page.locator("#speech-layer .spell-speech").waitFor();
+    const clock = await page.locator("#clock").boundingBox();
+    assert(clock.x < 40 && clock.y < 60);
+    assert.equal(await page.evaluate(() => performance.getEntriesByType("resource").some(
+      r => /assets\/(twilight|spellweaver)\.webp/.test(r.name)
+    )), false);
     const bounds = await page.locator("#stick").boundingBox();
     await page.mouse.move(bounds.x + 25, bounds.y + 25);
     await page.mouse.down();
