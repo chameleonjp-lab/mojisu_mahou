@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { verifySeal } from "../supabase/functions/mojisu-contract/verify.mjs";
 import { locales, strings, detect } from "../js/i18n.js";
 import { tutorialText } from "../js/tutorial-text.js";
+import { helpText, helpKeys } from "../js/help-text.js";
 import { meaning } from "../js/meanings.js";
 test("server verifies the sealed sequence and rejects modified content", async () => {
   const ids = [2, 3, 4],
@@ -38,6 +39,8 @@ test("all fifteen locales have controls and phrase meanings", () => {
     );
     for (const key of ["choose","confirm","clock","contact","move","danger","cast"])
       assert.equal(tutorialText(lang)[key].split("|").filter(Boolean).length, 2);
+    const help = helpText(lang);
+    for (const key of helpKeys) assert(help[key] && !help[key].includes("|"), lang + " help " + key);
     if (lang !== "ja") for (let i = 0; i < 12; i++) assert(meaning(lang, i));
   }
   assert.equal(detect("zh-TW"), "zh-Hant");
