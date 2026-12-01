@@ -261,9 +261,10 @@ const mime = {
     const points = (await page.locator(".result-panel header h2").innerText()).trim();
     const honor = await page.locator(".result-honor").innerText();
     assert(honor.length > 0);
-    const summary = ["文字数魔法", "WAVE 2/10", points, honor, "#文字数魔法", gameUrl];
+    const summary = ["文字数魔法", "WAVE 2/10 · 5文字魔法", points, honor, "#文字数魔法", gameUrl];
     assert.equal(await page.locator(".pagehead h2").innerText(), summary[0]);
-    assert.deepEqual(await page.locator(".result-summary > :not(.outcome)").allTextContents(), summary.slice(1,4));
+    assert.equal(await page.locator(".result-wave").innerText(), summary[1]);
+    assert.deepEqual(await page.locator(".result-summary > :not(.outcome)").allTextContents(), summary.slice(2,4));
     assert(!(await page.locator(".result-panel").innerText()).includes("#文字数魔法"));
     assert.equal(await page.locator('.result-panel a[href="' + gameUrl + '"]').count(), 0);
     await page.locator(".result-stage canvas").waitFor();
@@ -408,6 +409,14 @@ const mime = {
     await pupil.locator("#hit-edge").waitFor({state:"hidden"});
     await advanceGuide("contact");
     await pupil.locator("#pause").click(); await tap("retire?"); await tap("retire");
+    const waveLine = pupil.locator(".result-wave");
+    assert.equal(await waveLine.innerText(), "WAVE 1/10 · 60文字魔法");
+    assert(await waveLine.evaluate(el => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const text = range.getBoundingClientRect(), row = el.getBoundingClientRect();
+      return text.height <= parseFloat(getComputedStyle(el).lineHeight) && text.right <= row.right + 1;
+    }), "The wave and spell length should fit on one line at 402px");
     const damageRows = await pupil.locator(".result-rows").nth(1).innerText();
     const pointRows = await pupil.locator(".result-rows").first().innerText();
     assert(pointRows.includes("−120"));

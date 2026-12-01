@@ -127,7 +127,7 @@ function btn(action, label, cls = "", attrs = "") {
 }
 function resultSummary() {
   return {
-    wave: "WAVE " + game.wave + "/" + waves.length,
+    waveLine: `WAVE ${game.wave}/${waves.length} · ${t.spellLength.replace("{n}", game.book.length)}`,
     points: game.score.toLocaleString(lang),
     honor: scoreHonor(game.score, lang),
   };
@@ -135,8 +135,8 @@ function resultSummary() {
 function openShare() {
   const intent = new URL("https://x.com/intent/tweet");
   if (screen === "result") {
-    const { wave, points, honor } = resultSummary();
-    intent.searchParams.set("text", [t.title, wave, points + " pt", honor, "#文字数魔法", canonical].join("\n"));
+    const { waveLine, points, honor } = resultSummary();
+    intent.searchParams.set("text", [t.title, waveLine, points + " pt", honor, "#文字数魔法", canonical].join("\n"));
   } else {
     intent.search = new URLSearchParams({ text: t.title + " · " + t.intro + " #文字数魔法", url: canonical });
   }
@@ -732,7 +732,7 @@ function finish() {
   result();
 }
 function result() {
-  const { wave, points, honor } = resultSummary();
+  const { waveLine, points, honor } = resultSummary();
   const {contact, attack} = game.damageTaken;
   const total = contact + attack;
   const contactPercent = total ? Math.round(contact * 100 / total) : 0;
@@ -743,7 +743,7 @@ function result() {
     '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join("") + '</dl>';
   page(
     "result", t.title,
-    '<div class="panel result-panel"><header><div class="result-hero"><div class="result-summary"><p class="wave-no">' + wave + '</p>' +
+    '<div class="panel result-panel"><header><p class="result-wave">' + esc(waveLine) + '</p><div class="result-hero"><div class="result-summary">' +
       '<h2>' + points + ' <small>pt</small></h2><p class="result-honor">' + esc(honor) + '</p>' +
       '<p class="outcome">' + resultTitle + '</p></div><div id="menu-stage" class="result-stage" aria-hidden="true"></div></div><div class="actions">' +
       btn("retry", t.retry, "primary") + btn("choose", t.choose) + btn("share", t.share, "x-share") + btn("home", t.home) + rankingLink() +
