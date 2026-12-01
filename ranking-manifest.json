@@ -1,0 +1,55 @@
+{
+  "schema_version": "chameleonjp-ranking-manifest-v1",
+  "game_id": "mojisu_mahou",
+  "title": "文字数魔法",
+  "description": "詠唱を選び、一生ひとつの魔法で塔の10ウェーブを生き抜く。",
+  "share_text": "文字数魔法",
+  "canonical_url": "https://chameleonjp-lab.github.io/mojisu_mahou/",
+  "client_version": "mojisu-v1",
+  "release_date": "2026-12-01",
+  "submission_mode": "shared",
+  "lab": {
+    "representative_slug": "mojisu_mahou"
+  },
+  "play_count": {
+    "count_at": "start",
+    "rpc": "lab_record_play_start_v1",
+    "idempotency": true
+  },
+  "player_name": {
+    "required_before_start": false,
+    "min_length": 1,
+    "max_length": 20,
+    "storage_key": "mojisu-settings-v1",
+    "required_for_ranking": true
+  },
+  "submission": {
+    "rpc": "submit_score_idempotent_v1",
+    "automatic": true,
+    "idempotency": true,
+    "timeout_ms": 7000
+  },
+  "ranking_entries": [
+    {
+      "mode_id": "normal",
+      "game_slug": "mojisu_mahou",
+      "title": "文字数魔法",
+      "display_order": 69,
+      "top_ranking_type": "best",
+      "score_order": "desc",
+      "score_scale": 1,
+      "score_decimals": 0,
+      "score_unit": "点",
+      "score_label": "スコア",
+      "first_score_label": "初回スコア",
+      "best_score_label": "自己ベスト",
+      "score_min": 0,
+      "score_max": 11600,
+      "ranked_results": [
+        "clear",
+        "retire",
+        "game_over"
+      ]
+    }
+  ]
+}

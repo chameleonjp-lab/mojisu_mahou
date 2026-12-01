@@ -1,0 +1,3 @@
+[functions.mojisu-contract]
+# Each request supplies its own verified P-256 signature (no user login required).
+verify_jwt = false
