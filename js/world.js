@@ -156,7 +156,9 @@ export function makeWorld(canvas) {
   let lastW = 0,
     lastH = 0,
     lastRatio = 0;
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   function render(g, dt, movement, low, calm) {
+    calm = calm || reducedMotion.matches;
     const w = canvas.clientWidth,
       h = canvas.clientHeight,
       ratio = Math.min(devicePixelRatio || 1, low ? 1 : 1.7);

@@ -139,12 +139,12 @@ const tutorial = createTutorial(() => {
   else if (!guideBattleStart()) frame = requestAnimationFrame(loop);
 }, Number.isFinite(settings.best));
 function guide(key, target) { return tutorial.show(key, target, lang); }
-function groundTarget(x, z, radius) {
+function groundTarget(x, z, radius, height = 0) {
   const center = world.project(x, .12, z), edge = world.project(x + radius, .12, z);
   const half = Math.max(24, Math.abs(center.x - edge.x));
   const bounds = $("world").getBoundingClientRect();
   return {left:bounds.left+center.x-half, right:bounds.left+center.x+half,
-    top:bounds.top+center.y-half*.65, bottom:bounds.top+center.y+half*.65};
+    top:bounds.top+Math.min(center.y-half*.65, world.project(x,height,z).y), bottom:bounds.top+center.y+half*.65};
 }
 function guideBattleStart() {
   return game.wave === 1 && (
@@ -588,7 +588,7 @@ function loop(ts) {
     if (game.phase === "fight" && guideBattleStart()) return;
     // A long first cast can clear the whole wave. Finish its lesson before
     // sounding the fanfare so the dialog never cuts off the victory cue.
-    if (cast && guide("cast", () => groundTarget(cast.x, cast.z, Math.min(cast.r, 2)))) return;
+    if (cast && guide("cast", () => groundTarget(cast.x, cast.z, Math.min(cast.r, 2), 4.5))) return;
     if (warning && game.phase === "fight" &&
         guide("danger", () => groundTarget(warning.x, warning.z, warning.r))) return;
   }

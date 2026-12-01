@@ -31,7 +31,10 @@ export function createTutorial(onFreeze, onContinue, hasPreviousRun) {
     const right = Math.min(width - 4, r.right + 5), bottom = Math.min(height - 4, r.bottom + 5);
     Object.assign(ring.style, {left:x+"px", top:y+"px", width:Math.max(12,right-x)+"px", height:Math.max(12,bottom-y)+"px"});
     page.dataset.placement = y > height - bottom ? "top" : "bottom";
-    page.dataset.side = x > width - right ? "left" : "right";
+    const sideSpace = Math.max(x, width - right);
+    page.dataset.side = sideSpace >= 235 ? (x > width - right ? "left" : "right") : "center";
+    page.style.setProperty("--guide-side-space", sideSpace + "px");
+    page.style.setProperty("--guide-vertical-space", Math.max(y, height - bottom) + "px");
   }
   function close(skip) {
     if (!current) return;

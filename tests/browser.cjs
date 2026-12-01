@@ -62,6 +62,10 @@ const mime = {
       page = await context.newPage(),
       errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", message => {
+      if (message.type() === "error" && /shader|WebGLProgram/i.test(message.text()))
+        errors.push(message.text());
+    });
     const act = (action) =>
       page
         .locator('[data-do="' + action + '"]')
