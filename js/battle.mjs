@@ -37,10 +37,17 @@ export function spell(ids) {
     ids: [...ids],
     lines,
     length,
+    firstInterval: length * 250,
     interval: length * 500,
     damage: length * 6,
     radius: Math.sqrt(length / Math.PI),
   };
+}
+export function castInterval(g) {
+  return g.casts === 0 ? g.book.firstInterval : g.book.interval;
+}
+export function lightningTier(length) {
+  return length <= 12 ? 0 : length <= 24 ? 1 : length <= 40 ? 2 : 3;
 }
 export const waves = [
   "PPP",
@@ -72,9 +79,16 @@ export function adventure(book, random = Math.random) {
     random,
     wave: 0,
     time: 0,
+    battleMs: 0,
     charge: 0,
     hp: 100,
-    score: 0,
+    points: { kills: 0, waves: 0, clear: 0, time: 0 },
+    get damagePenalty() { return (this.damageTaken.contact + this.damageTaken.attack) * 10; },
+    get score() {
+      const { kills, waves, clear, time } = this.points;
+      return Math.max(0, kills + waves + clear + time - this.damagePenalty);
+    },
+    damageTaken: { contact: 0, attack: 0 },
     casts: 0,
     multi: 0,
     phase: "between",
@@ -88,7 +102,9 @@ export function nextWave(g) {
     wave: g.wave + 1,
     time: 0,
     spawn: 0,
-    spawnAt: 0,
+    spawnAt: 10,
+    gate: null,
+    stillMs: 0,
     enemies: [],
     phase: "fight",
     chantRate: 2,
@@ -100,6 +116,7 @@ export function nextWave(g) {
     bossAt: 780,
     lastBoss: null,
   });
+  spawn(g);
 }
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 function advance(p, dx, dz) {
@@ -127,29 +144,34 @@ const spawnPoints = [
   [6, 3],
   [0, 6],
 ];
+const gateLead = 1000;
 function spawn(g) {
-  const row = waves[g.wave - 1],
-    i = g.spawn;
-  if (
-    i >= row.length ||
-    g.time < g.spawnAt ||
-    g.enemies.length >= caps[g.wave - 1]
-  )
-    return;
-  const type = row[i];
-  const boss = Boolean(bossPatterns[type]);
-  let [x, z] = boss
-    ? i
-      ? [4.2, -3.7]
-      : [-3.8, -4.7]
-    : spawnPoints[i % spawnPoints.length];
-  if (dist({ x, z }, g.player) < (boss ? 4 : 2.6)) {
-    x = -x;
-    z = -z;
+  const row = waves[g.wave - 1], i = g.spawn;
+  if (i >= row.length || g.enemies.length >= caps[g.wave - 1]) return;
+  const type = row[i], boss = Boolean(bossPatterns[type]);
+  let x, z;
+  if (boss) {
+    if (g.time < g.spawnAt) return;
+    [x, z] = i ? [4.2, -3.7] : [-3.8, -4.7];
+    if (dist({ x, z }, g.player) < 4) { x = -x; z = -z; }
+  } else {
+    if (!g.gate) {
+      if (g.time < g.spawnAt - gateLead) return;
+      const [dx, dz] = spawnPoints[i % spawnPoints.length];
+      const scale = 8.45 / Math.hypot(dx, dz);
+      x = dx * scale;
+      z = dz * scale;
+      if (dist({ x, z }, g.player) < 2.6) { x = -x; z = -z; }
+      g.gate = { x, z, opensAt: g.time, due: g.time + gateLead };
+    }
+    if (g.time < g.gate.due) return;
+    ({ x, z } = g.gate);
+    g.gate = null;
   }
   g.enemies.push({
     id: ++g.serial,
     type,
+    number: i + 1,
     hp: types[type][0],
     x,
     z,
@@ -236,6 +258,7 @@ function hurt(g, e, damage, source) {
   if (!g.hp || g.time < g.invuln) return;
   const amount = Math.min(g.hp, damage);
   g.hp -= amount;
+  g.damageTaken[source] += amount;
   g.invuln = g.time + 800;
   g.events.push({
     kind: "hurt",
@@ -304,7 +327,7 @@ function cast(g) {
     });
     if (e.hp <= 0) {
       kills++;
-      g.score += e.type === "M" ? 400 : e.type === "Z" ? 800 : 100;
+      g.points.kills += e.type === "M" ? 400 : e.type === "Z" ? 800 : 100;
     }
   }
   g.multi = Math.max(g.multi, kills);
@@ -312,9 +335,48 @@ function cast(g) {
   g.charge = 0;
   g.enemies = g.enemies.filter((e) => e.hp > 0);
 }
+// The reference clock uses the same wave initialization, slot limits and spawn
+// scheduler as play. Every cast hits every live enemy. Jump directly between
+// spawn/charge events, rounded to the same 10 ms battle ticks.
+const references = new Map();
+export function referenceTime(book) {
+  if (references.has(book.length)) return references.get(book.length);
+  const g = adventure(book);
+  let elapsed = 0;
+  for (const row of waves) {
+    nextWave(g);
+    let readyAt = Math.ceil(castInterval(g) / 20) * 10;
+    while (g.spawn < row.length || g.enemies.length) {
+      let next = g.enemies.length ? readyAt : Infinity;
+      if (g.spawn < row.length && g.enemies.length < caps[g.wave - 1]) {
+        const boss = Boolean(bossPatterns[row[g.spawn]]);
+        const spawnEvent = boss ? g.spawnAt : g.gate?.due ?? g.spawnAt - gateLead;
+        next = Math.min(next, spawnEvent);
+      }
+      g.time = Math.max(g.time + 10, next);
+      spawn(g);
+      if (g.time >= readyAt && g.enemies.length) {
+        for (const e of g.enemies) e.hp -= book.damage;
+        g.enemies = g.enemies.filter(e => e.hp > 0);
+        g.casts++;
+        readyAt = g.time + Math.ceil(castInterval(g) / 20) * 10;
+      }
+    }
+    elapsed += g.time;
+    g.phase = "between";
+  }
+  references.set(book.length, elapsed);
+  return elapsed;
+}
+export function timePoints(book, elapsed) {
+  const reference = referenceTime(book);
+  return Math.floor(3000 * reference / Math.max(reference, elapsed));
+}
+
 export function tick(g, dx = 0, dz = 0) {
   if (g.phase !== "fight") return;
   g.time += 10;
+  g.battleMs += 10;
   const inputLength = Math.hypot(dx, dz);
   if (inputLength <= 0.05) dx = dz = 0;
   const { x, z } = g.player;
@@ -325,13 +387,19 @@ export function tick(g, dx = 0, dz = 0) {
   // Use actual displacement so pushing straight into the rim counts as still.
   const moved = Math.abs(g.player.x - x) + Math.abs(g.player.z - z) > 0.000001;
   g.chantRate = moved ? 1 : 2;
+  g.stillMs = moved ? 0 : g.stillMs + 10;
+  if (g.stillMs === 1000) {
+    g.hp = Math.min(100, g.hp + 1);
+    g.stillMs = 0;
+  }
   spawn(g);
   for (const e of g.enemies) {
     if (e.type === "P" || !e.warnings.length)
       approach(e, g.player, types[e.type][5] * 0.01);
   }
-  g.charge = Math.min(g.book.interval, g.charge + 10 * g.chantRate);
-  if (g.charge === g.book.interval && g.enemies.length) cast(g);
+  const interval = castInterval(g);
+  g.charge = Math.min(interval, g.charge + 10 * g.chantRate);
+  if (g.charge === interval && g.enemies.length) cast(g);
   for (const e of g.enemies) resolveAttacks(g, e);
   for (const e of g.enemies) {
     if (dist(e, g.player) <= types[e.type][6])
@@ -353,9 +421,10 @@ export function tick(g, dx = 0, dz = 0) {
       }
   }
   if (!g.enemies.length && g.spawn === waves[g.wave - 1].length) {
-    g.score += 500;
+    g.points.waves += 300;
     if (g.wave === waves.length) {
-      g.score += 1000 + g.hp * 5;
+      g.points.clear = 500;
+      g.points.time = timePoints(g.book, g.battleMs);
       g.phase = "won";
     } else g.phase = "between";
   }

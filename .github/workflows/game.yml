@@ -6,21 +6,52 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: spellweaver-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  verify:
+  rules:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+  browser:
+    name: Browser (${{ matrix.engine }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
-      - run: npm ci --ignore-scripts
-      - run: npm test
-      - run: npx playwright-core install --with-deps chromium webkit
-      - run: npm run test:browser -- chromium
-      - run: node tests/online.cjs
-      - run: npm run test:browser -- webkit
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/cache@v4
+        id: browser-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-24.04-${{ matrix.engine }}-${{ hashFiles('package-lock.json') }}
+      - if: steps.browser-cache.outputs.cache-hit != 'true'
+        run: npx --no-install playwright-core install --with-deps ${{ matrix.engine }} ${{ matrix.engine == 'chromium' && '--only-shell' || '' }}
+      - if: steps.browser-cache.outputs.cache-hit == 'true'
+        run: npx --no-install playwright-core install-deps ${{ matrix.engine }}
+      - run: npm run test:browser -- ${{ matrix.engine }}
+      - if: matrix.engine == 'chromium'
+        run: node tests/online.cjs
+  package:
+    if: github.event_name == 'push'
+    needs: [rules, browser]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
       - name: Prepare the static game
         run: |
           mkdir site
@@ -29,8 +60,7 @@ jobs:
         with:
           path: site
   deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: verify
+    needs: package
     runs-on: ubuntu-latest
     permissions:
       pages: write

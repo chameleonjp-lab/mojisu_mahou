@@ -1,15 +1,18 @@
 import {
   adventure,
+  castInterval,
+  lightningTier,
   nextWave,
   phrases,
   spell,
   stepBattle,
   waves,
-  types,
+  referenceTime,
 } from "./battle.mjs";
 import { createScore } from "./score.js";
 import { createBattleLabels } from "./battle-labels.js";
 import { readContract, seal, restore } from "./contract.js";
+import { tutorialText } from "./tutorial-text.js";
 import { createTutorial } from "./tutorial.js";
 import { strings, detect, locales } from "./i18n.js";
 import { meaning } from "./meanings.js";
@@ -47,6 +50,9 @@ let screen = "home",
   world = null,
   viewRequest = 0,
   notice = "";
+let lastResult = null, hitTimeout = 0;
+let guideDistance = 0;
+const pendingLessons = new Map();
 let last = 0,
   debt = 0,
   frame = 0,
@@ -136,7 +142,7 @@ const tutorial = createTutorial(() => {
   resetInput();
   lastFrameEnd = last = 0;
   if (document.hidden) pause();
-  else if (!guideBattleStart()) frame = requestAnimationFrame(loop);
+  else frame = requestAnimationFrame(loop);
 }, Number.isFinite(settings.best));
 function guide(key, target) { return tutorial.show(key, target, lang); }
 function groundTarget(x, z, radius, height = 0) {
@@ -146,12 +152,15 @@ function groundTarget(x, z, radius, height = 0) {
   return {left:bounds.left+center.x-half, right:bounds.left+center.x+half,
     top:bounds.top+Math.min(center.y-half*.65, world.project(x,height,z).y), bottom:bounds.top+center.y+half*.65};
 }
-function guideBattleStart() {
-  return game.wave === 1 && (
-    guide("timer", () => $("clock")) ||
-    guide("feet", () => groundTarget(game.player.x, game.player.z, 1.45)) ||
-    guide("move", () => $("stick"))
-  );
+function queueLesson(key, target) {
+  if (tutorial.wants(key) && !pendingLessons.has(key)) pendingLessons.set(key, target);
+}
+function showPendingLesson() {
+  for (const [key, target] of pendingLessons) {
+    pendingLessons.delete(key);
+    if (guide(key, target)) return true;
+  }
+  return false;
 }
 addEventListener("resize", () => {
   if (tutorial.active && screen === "battle") {
@@ -161,7 +170,7 @@ addEventListener("resize", () => {
   }
 });
 function burn(button, removing, bounds) {
-  if (settings.calm || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (settings.low || settings.calm || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const flame = document.createElement("span");
   flame.className = "rune-fire" + (removing ? " unwinding" : "");
   flame.setAttribute("aria-hidden", "true");
@@ -170,8 +179,8 @@ function burn(button, removing, bounds) {
     button.querySelector(".rune-fire")?.remove();
     button.append(flame);
   } else {
-    Object.assign(flame.style, {position:"fixed", inset:"auto", left:bounds.x+"px", top:bounds.y+"px",
-      width:bounds.width+"px", height:bounds.height+"px", zIndex:"5"});
+    Object.assign(flame.style, {position:"fixed", inset:"auto", left:bounds.x+"px", top:(bounds.bottom-5)+"px",
+      width:bounds.width+"px", height:"5px", zIndex:"5"});
     document.body.append(flame);
   }
   flame.addEventListener("animationend", () => flame.remove(), {once:true});
@@ -185,6 +194,7 @@ function entering(page) {
   score.paused(false);
   viewRequest++;
   document.documentElement.lang = lang;
+  document.documentElement.classList.toggle("soft-effects", Boolean(settings.low || settings.calm));
   app.hidden = false;
   arena.hidden = true;
   overlay.hidden = true;
@@ -229,14 +239,20 @@ function home() {
     "</nav></div>";
   showStage("home");
 }
+function duration(ms) {
+  const minutes = Math.floor(ms / 60000);
+  return minutes + ":" + (ms % 60000 / 1000).toFixed(2).padStart(5, "0");
+}
 function stats(b) {
   return (
     '<div class="stats">' +
     [
       [t.chars, b?.length || 0],
+      [t.first, b ? b.firstInterval / 1000 + " s" : "—"],
       [t.interval, b ? b.interval / 1000 + " s" : "—"],
       [t.power, b?.damage || "—"],
       [t.area, b ? b.length + " m²" : "—"],
+      [t.reference, b ? duration(referenceTime(b)) : "—"],
     ]
       .map(([k, v]) => "<div><small>" + k + "</small><b>" + v + "</b></div>")
       .join("") +
@@ -257,19 +273,14 @@ const verseMarks = ["✹","☾","≋","ϟ","✧","✶","♩","☽","✷","✵","
 function phraseChoice(id, length) {
   const selected = ids.includes(id);
   const total = length + phrases[id].length;
-  let reason = "";
-  if (!selected) {
-    if (total > 60) reason = t.overLength.replace("{n}", total);
-    else if (ids.length >= 6) reason = t.fullBook;
-  }
+  const blocked = !selected && (total > 60 || ids.length >= 6);
   return btn(
     "phrase:" + id,
     '<span class="choice-seal" aria-hidden="true">' +
       (selected ? ids.indexOf(id) + 1 : verseMarks[id]) + "</span>" + verse(id) +
-      ' <small class="letter-count" aria-label="' + phrases[id].length + ' ' + esc(t.chars) + '">' + phrases[id].length + (lang === "ja" ? "字" : "") + '</small>'  +
-      (reason ? '<small class="limit-reason">' + reason + "</small>" : ""),
+      ' <small class="letter-count" aria-label="' + phrases[id].length + ' ' + esc(t.chars) + '">' + phrases[id].length + (lang === "ja" ? "字" : "") + '</small>',
     selected ? "selected" : "",
-    (reason ? "disabled " : "") + 'aria-pressed="' + selected + '"',
+    (blocked ? 'disabled aria-describedby="phrase-limit" ' : "") + 'aria-pressed="' + selected + '"',
   );
 }
 function edit() {
@@ -285,23 +296,28 @@ function edit() {
     btn("down:" + i, "↓", "", i === ids.length - 1 ? "disabled" : "") +
     btn("phrase:" + id, "×") + "</li>").join("");
   const count = ids.length + " / 6";
+  const length = b?.length || 0;
+  const limit = ids.length === 6 ? t.fullBook :
+    phrases.some((line, i) => !ids.includes(i) && length + line.length > 60) ? t.tooLong : "";
+  const summary = [[t.chars, length], [t.interval, b ? b.interval / 1000 + " s" : "—"], [t.power, b?.damage || "—"]];
   const markup =
-    '<section class="page scriptorium"><div class="frame">' +
+    '<section class="page scriptorium"><div class="frame"><div class="edit-scroll">' +
     '<header class="grimoire-head">' + btn("home", "‹ " + t.back) +
     '<div id="menu-stage" class="book-stage" aria-hidden="true"></div><h2>' + t.choose + "</h2></header>" +
     '<article class="grimoire"><div class="leaf source-leaf"><div class="leaf-heading">' +
     '<h3>' + t.chantPhrases + '</h3>' +
     btn("view-chant", count + " ↓", "to-weave", 'aria-label="' + esc(t.chantOrder + " " + count) + '"') +
-    '</div><div class="shelf">' +
-    phrases.map((_, i) => phraseChoice(i, b?.length || 0)).join("") +
+    '</div><p class="tradeoff">' + t.tradeoff + '</p><p id="phrase-limit" role="status">' + limit + '</p><div class="shelf">' +
+    phrases.map((_, i) => phraseChoice(i, length)).join("") +
     '</div></div><section class="leaf bound-leaf" id="woven-chant" tabindex="-1"><div class="leaf-heading"><h3>' +
     t.chantOrder + '</h3><span class="folio-count">' + count + '</span></div>' +
     (sequence ? '<ol class="lines">' + sequence + '</ol>' : '<p class="blank-verse">' + t.chantHint + '</p>') +
-    stats(b) + '<div class="preview"><span class="scale"><i style="--d:' +
-    (b?.radius || 0) * 10 + 'px"></i></span><small>' + t.chars + ' · ' +
-    (b?.length || 0) + ' / 60</small></div>' +
-    btn("confirm", t.confirm, "primary", b ? "" : "disabled") +
-    "</section></article></div></section>";
+    stats(b) + (b ? '<div class="preview"><div class="scale" aria-hidden="true"><i class="scale-person"></i>' +
+      '<i class="impact-disc" style="--d:' + (b.radius * 24) + 'px"></i></div><div><strong>' +
+      t["bolt" + (lightningTier(length) + 1)] + '</strong><small>' + t.area + ' · ' + length + ' m²</small></div></div>' : '') +
+    '</section></article></div><div class="weave-dock"><div class="dock-stats" aria-live="polite">' +
+    summary.map(([label, value]) => '<span><small>' + label + '</small><b>' + value + '</b></span>').join("") +
+    '</div>' + btn("confirm", t.accept, "primary", b ? "" : "disabled") + '</div></div></section>';
   if (updating) {
     const fragment = document.createElement("template");
     fragment.innerHTML = markup;
@@ -313,11 +329,19 @@ function edit() {
       button.disabled = next.disabled;
       button.setAttribute("aria-pressed", next.getAttribute("aria-pressed"));
       const flame = button.querySelector(".rune-fire");
-      button.replaceChildren(...next.childNodes);
+      button.replaceChildren(...Array.from(next.childNodes));
+      if (next.disabled) button.setAttribute("aria-describedby", "phrase-limit");
+      else button.removeAttribute("aria-describedby");
       if (flame) button.append(flame);
     });
-    for (const selector of [".to-weave", ".bound-leaf"])
+    const boundScroll = $("woven-chant").scrollTop;
+    const numbers = app.querySelectorAll(".dock-stats b");
+    updated.querySelectorAll(".dock-stats b").forEach((n, i) => {
+      if (n.textContent !== numbers[i].textContent) n.classList.add("stat-changed");
+    });
+    for (const selector of [".to-weave", "#phrase-limit", ".bound-leaf", ".weave-dock"])
       app.querySelector(selector).replaceWith(updated.querySelector(selector));
+    $("woven-chant").scrollTop = boundScroll;
   } else app.innerHTML = markup;
   if (focusAction) {
     const section = app.querySelector(focusInShelf ? ".shelf" : ".bound-leaf");
@@ -328,10 +352,17 @@ function edit() {
   if (!updating) guide("choose", () => app.querySelector(".shelf button:enabled"));
 }
 function book(mode = "book") {
-  const final = mode === "confirm",
-    data = final ? ids : record?.ids;
+  const retry = mode === "retry-confirm";
+  const final = mode === "confirm" || retry;
+  const data = retry ? game.book.ids : final ? ids : record?.ids;
   if (!data?.length) return home();
   const b = spell(data);
+  const actions = {
+    "retry-confirm": () => btn("start", t.go, "primary"),
+    confirm: () => btn("seal", t.confirm, "primary") + btn("edit", t.back),
+    done: () => btn("start", t.go, "primary", "disabled"),
+    book: () => btn("choose", t.choose, "primary"),
+  };
   page(
     mode,
     final ? t.confirm : mode === "done" ? t.done : t.book,
@@ -349,21 +380,15 @@ function book(mode = "book") {
         )
         .join("") +
       stats(b) +
-      "<p>" +
-      (final ? t.vow : t.intro) +
-      '</p><p class="note">' +
-      t.backup +
-      '</p><div class="actions">' +
-      (final
-        ? btn("seal", t.confirm, "primary") +
-          btn("edit", t.back)
-        : mode === "done" ? btn("start", t.go, "primary", "disabled") : btn("choose", t.choose, "primary")) +
+      (final ? "<p>" + t.vow + "</p>" : mode === "book" ? '<p class="note">' + t.backup + "</p>" : "") +
+      '<div class="actions">' +
+      actions[mode]() +
       '</div><p role="status">' +
       esc(notice) +
       "</p></article>",
-    final ? "edit" : "home",
+    retry ? "result" : final ? "edit" : "home",
   );
-  if (final) guide("confirm", () => app.querySelector(".stats"));
+  if (mode === "confirm") guide("confirm", () => app.querySelector(".stats"));
   if (mode === "done") {
     const startButton = app.querySelector('[data-do="start"]');
     const backButton = app.querySelector('[data-do="home"]');
@@ -491,7 +516,8 @@ function move() {
   ];
 }
 async function start() {
-  if (screen !== "done" || !record || busy) return;
+  if (!["done", "retry-confirm"].includes(screen) || !record || busy) return;
+  const selected = screen === "retry-confirm" ? game.book.ids : record.ids;
   busy = true;
   try {
     if (!world) {
@@ -500,9 +526,14 @@ async function start() {
     }
     world.reset();
     battleLabels.reset();
+    clearTimeout(hitTimeout);
+    $("hit-edge").hidden = true;
+    $("hpfill").parentElement.classList.remove("hit");
     aftermath = 0;
     $("wave-clear").hidden = true;
-    game = adventure(spell(record.ids));
+    game = adventure(spell(selected));
+    pendingLessons.clear();
+    guideDistance = 0;
     nextWave(game);
     run = beginRun(settings.name || "");
     screen = "battle";
@@ -529,18 +560,18 @@ async function start() {
 }
 function hud() {
   $("wave").textContent = "WAVE " + game.wave + " / 10";
-  $("health").textContent =
-    "HP " +
-    game.hp +
-    " · " +
-    t.enemies +
-    " " +
-    (waves[game.wave - 1].length - game.spawn + game.enemies.length);
+  $("hp-number").textContent = game.hp;
+  $("enemy-count").textContent = t.enemies + " " + (waves[game.wave - 1].length - game.spawn + game.enemies.length);
   $("hpfill").style.width = game.hp + "%";
-  const frac = game.charge / game.book.interval;
-  $("remaining").textContent =
-    ((game.book.interval - game.charge) / 1000).toFixed(1) + " s";
-  $("speed").hidden = game.phase !== "fight" || game.chantRate !== 2;
+  const bar = $("hpfill").parentElement;
+  bar.setAttribute("aria-valuenow", game.hp);
+  bar.classList.toggle("critical", game.hp < 30 && game.hp > 0);
+  const interval = castInterval(game);
+  const frac = game.charge / interval;
+  const ready = game.phase === "fight" && game.charge >= interval && !game.enemies.length;
+  $("remaining").textContent = ready ? t.ready : (Math.ceil((interval - game.charge) / 100) / 10).toFixed(1) + " s";
+  $("clock").classList.toggle("ready", ready);
+  $("speed").hidden = ready || game.phase !== "fight" || game.chantRate !== 2;
   $("progress").style.width = frac * 100 + "%";
   const label = $("boss");
   if (game.wave !== 5 && game.wave !== 10) {
@@ -548,17 +579,10 @@ function hud() {
     return;
   }
   const type = game.wave === 5 ? "M" : "Z";
-  const max = types[type][0], count = waves[game.wave - 1].length;
-  const hp = game.enemies.reduce((sum, e) => sum + e.hp, (count - game.spawn) * max);
-  if (!label.firstElementChild || label.dataset.wave !== String(game.wave)) {
+  if (!label.hasChildNodes() || label.dataset.wave !== String(game.wave)) {
     label.dataset.wave = String(game.wave);
     label.textContent = lang === "ja" ? (type === "M" ? "鐘の番人" : "蝕の司祭") : "BOSS";
-    const bar = document.createElement("span");
-    bar.className = "bossbar";
-    bar.append(document.createElement("i"));
-    label.append(bar);
   }
-  label.querySelector("i").style.width = 100 * hp / (max * count) + "%";
 }
 function loop(ts) {
   if (screen !== "battle" || tutorial.active) return;
@@ -572,8 +596,11 @@ function loop(ts) {
   const fighting = game.phase === "fight";
   const movement = fighting ? move() : [0, 0];
   if (fighting) debt += dt * 1000;
+  const trackWalk = game.wave === 1 && tutorial.wants("clock");
   while (debt >= 10 && game.phase === "fight") {
+    const { x, z } = game.player;
     stepBattle(game, ...movement);
+    if (trackWalk) guideDistance += Math.hypot(game.player.x - x, game.player.z - z);
     debt -= 10;
   }
   for (const ev of game.events) score.event(ev, game.book);
@@ -581,23 +608,31 @@ function loop(ts) {
   battleLabels.render(game, world, dt);
   hud();
   const cleared = game.phase === "between" || game.phase === "won";
-  const warning = game.events.find(ev => ev.kind === "warn");
-  const cast = game.events.find(ev => ev.kind === "cast");
-  game.events.length = 0;
-  if (game.wave === 1) {
-    if (game.phase === "fight" && guideBattleStart()) return;
-    // A long first cast can clear the whole wave. Finish its lesson before
-    // sounding the fanfare so the dialog never cuts off the victory cue.
-    if (cast && guide("cast", () => groundTarget(cast.x, cast.z, Math.min(cast.r, 2), 4.5))) return;
-    if (warning && game.phase === "fight" &&
-        guide("danger", () => groundTarget(warning.x, warning.z, warning.r))) return;
+  if (game.events.some(ev => ev.kind === "hurt")) {
+    const edge = $("hit-edge"), bar = $("hpfill").parentElement;
+    edge.hidden = false;
+    clearTimeout(hitTimeout);
+    hitTimeout = setTimeout(() => { edge.hidden = true; bar.classList.remove("hit"); }, 280);
+    bar.classList.add("hit");
   }
+  if (game.wave === 1 && game.phase === "fight") {
+    queueLesson("move", () => $("stick"));
+    if (guideDistance >= 1.2) queueLesson("clock", () => $("clock"));
+  }
+  for (const ev of game.events) {
+    if (ev.kind === "hurt" && ev.source === "contact") queueLesson("contact", () => $("health"));
+    if (game.wave !== 1) continue;
+    if (ev.kind === "cast") queueLesson("cast", () => groundTarget(ev.x, ev.z, Math.min(ev.r, 2), 4.5));
+    if (ev.kind === "warn" && game.phase === "fight") queueLesson("danger", () => groundTarget(ev.x, ev.z, ev.r));
+  }
+  game.events.length = 0;
+  if (showPendingLesson()) return;
   if (cleared && $("wave-clear").hidden) {
     score.scene(null, true);
     score.cue("wave");
     $("wave-clear").textContent = "✦  WAVE " + game.wave + "  CLEAR  ✦";
     $("wave-clear").hidden = false;
-    if (game.wave === 1) tutorial.complete();
+    if (game.wave === 1) tutorial.finishWave();
   }
   if (game.phase !== "fight" && !fighting) aftermath += dt;
   lastFrameEnd = performance.now();
@@ -653,33 +688,34 @@ function finish() {
   resetInput();
   settings.best = Math.max(settings.best || 0, game.score);
   persist();
+  lastResult = {runId, receipt};
+  result();
+}
+function result() {
+  const {runId, receipt} = lastResult;
+  const {contact, attack} = game.damageTaken;
+  const total = contact + attack;
+  const contactPercent = total ? Math.round(contact * 100 / total) : 0;
+  const resultTitle = game.phase === "won" ? t.win : game.phase === "lost" ? t.fallen : t.retreated;
+  const tip = lightningTier(game.book.length) >= 2 && game.phase === "lost" ? t.tipLong :
+    contact > attack ? t.tipContact : t.tipFloor;
+  const rows = entries => '<dl class="result-rows">' + entries.map(([k,v]) =>
+    '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join("") + '</dl>';
   page(
-    "result",
-    game.phase === "won" ? t.win : t.loss,
-    '<div class="panel"><h2>' +
-      game.score +
-      " <small>pt</small></h2><p>WAVE " +
-      game.wave +
-      ' / 10</p><div class="actions">' +
-      btn("choose", t.choose, "primary") +
-      shareResult() +
-      btn("home", t.home) +
-      btn("rank", t.rank) +
-      "</div><p>" +
-      t.casts +
-      " " +
-      game.casts +
-      " · " +
-      t.multi +
-      " " +
-      game.multi +
-      " · " +
-      t.best +
-      " " +
-      settings.best +
-      "</p><h3>" +
-      t.rank +
-      ' · 30</h3><div id="receipt" role="status"></div><div id="top"></div></div>',
+    "result", resultTitle + " · WAVE " + game.wave,
+    '<div class="panel"><h2>' + game.score + ' <small>pt</small></h2><div class="actions">' +
+      btn("retry", t.retry, "primary") + btn("choose", t.choose) + shareResult() + btn("home", t.home) + btn("rank", t.rank) +
+      '</div><h3>' + t.score + '</h3>' +
+      rows([[t.kills, game.points.kills], [t.wavePoints, game.points.waves], [t.clearPoints, game.points.clear],
+        [t.timeBonus, game.points.time], [t.penalty, "−" + game.damagePenalty],
+        [t.battleTime, duration(game.battleMs)], [t.reference, duration(referenceTime(game.book))],
+        [t.casts, game.casts], [t.multi, game.multi], [t.best, settings.best]]) +
+      '<h3>' + t.healthLost + '</h3>' + rows([
+        [t.contact, contact + ' HP · ' + contactPercent + '%'],
+        [t.attack, attack + ' HP · ' + (total ? 100 - contactPercent : 0) + '%']]) +
+      '<h3>' + t.chantOrder + '</h3><div class="result-chant">' + game.book.ids.map(id =>
+        '<p>' + verse(id) + '</p>').join('') + '</div><p class="result-tip">' + tip + '</p><h3>' +
+      t.rank + ' · 30</h3><div id="receipt" role="status"></div><div id="top"></div></div>',
   );
   const status = $("receipt");
   status.dataset.run = runId;
@@ -727,7 +763,9 @@ document.addEventListener("click", async (e) => {
     const order = $("woven-chant");
     order?.focus({ preventScroll: true });
     order?.scrollIntoView({ block: "start" });
-  } else if (a === "choose") {
+  } else if (a === "retry" && screen === "result") book("retry-confirm");
+  else if (a === "result" && screen === "retry-confirm") result();
+  else if (a === "choose") {
     ids = [...(record?.ids || [])];
     notice = "";
     edit();
@@ -766,13 +804,10 @@ document.addEventListener("click", async (e) => {
     page(
       "help",
       t.help,
-      '<article class="paper rules"><p>' +
-        t.intro +
-        "</p><p>" +
-        t.vow +
-        "</p><p>" +
-        t.move +
-        "</p><p>WAVE 5 / 10 · BOSS</p></article>",
+      '<article class="paper rules"><h3>' + t.choose + '</h3><p>' + t.tradeoff +
+      '</p><p>' + t.move + '</p><p>' + tutorialText(lang).contact.split("|")[1] + '</p><h3>' + t.attack +
+      '</h3><ul>' + [t.bird, t.fire, t.stone, t.bell].map(v => '<li>' + v + '</li>').join("") +
+      '</ul><p>WAVE 5 / 10 · BOSS</p><h3>' + t.score + '</h3><p>' + t.scoreRule + '</p></article>',
     );
   else if (a === "settings") options();
   else if (a === "rank") rank(i || 0);
@@ -807,6 +842,7 @@ document.addEventListener("change", async (e) => {
   if (e.target.dataset.setting) {
     const k = e.target.dataset.setting;
     settings[k] = k === "mute" ? !e.target.checked : e.target.checked;
+    document.documentElement.classList.toggle("soft-effects", Boolean(settings.low || settings.calm));
     if (k === "mute") {
       score.muted(settings.mute);
       if (!settings.mute) score.unlock();

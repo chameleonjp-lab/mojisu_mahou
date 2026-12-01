@@ -1,5 +1,7 @@
 import * as T from "../vendor/three.module.min.js";
 
+import { lightningTier } from "./battle.mjs";
+
 const TAU = Math.PI * 2;
 const clamp = (n) => Math.max(0, Math.min(1, n));
 const smooth = (n) => n * n * (3 - 2 * n);
@@ -507,7 +509,7 @@ function jaggedPath(start, end, segments, spread, phase, ground = false) {
 }
 
 function buildSpell(scene, event, length, low, origin) {
-  const tier = length <= 12 ? 0 : length <= 24 ? 1 : length <= 40 ? 2 : 3;
+  const tier = lightningTier(length);
   const palette = lightningTiers[tier], duration = palette.seconds;
   const root = rootAt(scene,event);
   const seal = floorMark({...event, shape:"circle"},2,palette,Math.ceil(length/20));

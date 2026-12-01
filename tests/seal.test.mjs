@@ -36,7 +36,7 @@ test("all fifteen locales have controls and phrase meanings", () => {
         (v) => typeof v === "string" && v.length,
       ),
     );
-    for (const key of ["choose","confirm","timer","feet","move","danger","cast"])
+    for (const key of ["choose","confirm","clock","contact","move","danger","cast"])
       assert.equal(tutorialText(lang)[key].split("|").filter(Boolean).length, 2);
     if (lang !== "ja") for (let i = 0; i < 12; i++) assert(meaning(lang, i));
   }
