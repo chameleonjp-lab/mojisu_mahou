@@ -14,6 +14,7 @@ import { scoreHonor } from "./honors.js";
 import { createScore } from "./score.js";
 import { createBattleLabels } from "./battle-labels.js";
 import { tutorialText } from "./tutorial-text.js";
+import { helpText } from "./help-text.js";
 import { createTutorial } from "./tutorial.js";
 import { strings, detect, locales } from "./i18n.js";
 import { meaning } from "./meanings.js";
@@ -822,10 +823,12 @@ document.addEventListener("click", async (e) => {
     page(
       "help",
       t.help,
-      '<article class="paper rules"><h3>' + t.choose + '</h3><p>' + t.tradeoff +
-      '</p><p>' + tutorialText(lang).move.split("|")[1] + '</p><p>' + t.move + '</p><p>' + tutorialText(lang).contact.split("|")[1] + '</p><h3>' + t.attack +
-      '</h3><ul>' + [t.bird, t.fire, t.stone, t.bell].map(v => '<li>' + v + '</li>').join("") +
-      '</ul><p>WAVE 5 / 10 · BOSS</p><h3>' + t.score + '</h3><p>' + t.scoreRule + '</p></article>',
+      ((h) => '<article class="paper rules"><h3>' + h.goalTitle + '</h3><p>' + h.goal +
+        '</p><h3>' + h.stepsTitle + '</h3><ol>' + [h.step1, h.step2, h.step3].map(v => '<li>' + v + '</li>').join("") +
+        '</ol><h3>' + h.controls + '</h3><p>' + tutorialText(lang).move.split("|")[1] +
+        '</p><p>' + h.keys.replace("{settings}", t.settings) + '</p><h3>' + h.tipsTitle + '</h3><ul>' + [h.tip1, h.tip2].map(v => '<li>' + v + '</li>').join("") +
+        '</ul><h3>' + h.enemies + '</h3><ul>' + [t.bird, t.fire, t.stone, t.bell].map(v => '<li>' + v + '</li>').join("") +
+        '</ul><p>' + h.boss + '</p><h3>' + t.score + '</h3><p>' + h.score + '</p></article>')(helpText(lang)),
     );
   else if (a === "settings") options();
   else if (a === "key") {
