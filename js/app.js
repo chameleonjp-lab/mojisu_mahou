@@ -540,7 +540,7 @@ function hud() {
   const frac = game.charge / game.book.interval;
   $("remaining").textContent =
     ((game.book.interval - game.charge) / 1000).toFixed(1) + " s";
-  $("speed").hidden = game.phase !== "fight" || game.timeScale !== 2;
+  $("speed").hidden = game.phase !== "fight" || game.chantRate !== 2;
   $("progress").style.width = frac * 100 + "%";
   const label = $("boss");
   if (game.wave !== 5 && game.wave !== 10) {

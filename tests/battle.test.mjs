@@ -340,26 +340,48 @@ test("a new formation waits when existing marks leave no exit, then retries its 
   );
 });
 
-test("standing advances two complete simulation steps, moving advances one", () => {
-  const g = adventure(spell([0])), reference = adventure(spell([0]));
-  nextWave(g); nextWave(reference);
-  for (let real = 0; real < 1000; real += 10) {
-    stepBattle(g, .01, 0);
-    tick(reference); tick(reference);
-  }
-  assert.equal(g.time, 2000);
-  assert.equal(g.timeScale, 2);
+test("only the chant doubles at rest, including at the rim", () => {
+  const g = adventure(spell([0]));
+  nextWave(g);
+  for (let ms = 0; ms < 990; ms += 10) stepBattle(g, .01, 0);
+  assert.equal(g.charge, 1980);
+  assert.equal(g.casts, 0);
+  stepBattle(g);
+  assert.equal(g.time, 1000);
+  assert.equal(g.chantRate, 2);
   assert.equal(g.casts, 1);
-  assert.deepEqual(g.events, reference.events);
-  assert.deepEqual(g.enemies, reference.enemies);
   stepBattle(g, 1, 0);
-  assert.equal(g.time, 2010);
-  assert.equal(g.timeScale, 1);
+  assert.equal(g.charge, 10);
+  assert.equal(g.chantRate, 1);
   g.player.x = 8.7;
   stepBattle(g, 1, 0);
-  assert.equal(g.time, 2030);
-  assert.equal(g.timeScale, 2);
+  assert.equal(g.charge, 30);
+  assert.equal(g.chantRate, 2);
   stepBattle(g, -1, 0);
-  assert.equal(g.time, 2040);
-  assert.equal(g.timeScale, 1);
+  assert.equal(g.charge, 40);
+  assert.equal(g.chantRate, 1);
+  assert.equal(g.time, 1030);
+});
+
+test("idle casting leaves enemy travel, wind-up, impact and spawn on the battle clock", () => {
+  const g = adventure(spell([2, 3, 4]), fixedRandom(8));
+  nextWave(g);
+  for (let ms = 0; ms < 1000; ms += 10) stepBattle(g);
+  const first = g.enemies[0];
+  assert(Math.abs(Math.hypot(first.x + 5, first.z + 4) - types.P[5]) < 1e-6);
+  assert.equal(g.time, 1000);
+  assert.equal(g.charge, 2000);
+  assert.equal(first.warnings.length, 0);
+  stepBattle(g);
+  assert.equal(first.warnings[0].hit, 1910);
+  for (let n = 0; n < 89; n++) stepBattle(g);
+  assert(!g.events.some(e => e.kind === "strike"));
+  stepBattle(g);
+  assert.equal(g.time, 1910);
+  assert(g.events.some(e => e.kind === "strike"));
+  for (let n = 0; n < 59; n++) stepBattle(g);
+  assert.equal(g.spawn, 1);
+  stepBattle(g);
+  assert.equal(g.time, 2510);
+  assert.equal(g.spawn, 2);
 });

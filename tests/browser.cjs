@@ -147,13 +147,14 @@ const mime = {
     await page.reload();
     await act("choose");
     assert.equal(await page.locator(".lines li").count(), 3);
-    for (const i of [2,3,4,0]) await act("phrase:" + i);
+    // The five-letter spell gives the first enemy time to telegraph before the cast.
+    for (const i of [2,3,4,5]) await act("phrase:" + i);
     await act("confirm");
     await act("seal");
     await act("start");
     await page.locator('.tutorial[open][data-step="timer"]').waitFor();
     const atStart = await page.locator("#remaining").innerText();
-    assert.equal(atStart, "2.0 s");
+    assert.equal(atStart, "2.5 s");
     await page.waitForTimeout(300);
     assert.equal(await page.locator("#remaining").innerText(), atStart);
     await read("timer"); await read("feet"); await read("move");

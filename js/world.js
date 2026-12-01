@@ -197,10 +197,10 @@ export function makeWorld(canvas) {
     camera.position.set(x, 11, z + 16);
     camera.lookAt(x, 0.25, z - 1.35);
     player.position.set(g.player.x, 0, g.player.z);
-    const moving = g.phase === "fight" && g.timeScale === 1;
-    clock.dial.visible = g.phase === "fight" && g.timeScale === 2;
+    const moving = g.phase === "fight" && g.chantRate === 1;
+    clock.dial.visible = g.phase === "fight" && g.chantRate === 2;
     if (clock.dial.visible) {
-      const seconds = g.time / 1000;
+      const seconds = g.time * g.chantRate / 1000;
       clockRise = Math.min(1, clockRise + dt * 6);
       clock.dial.position.set(g.player.x, .035 + clockRise*.08 + (calm ? 0 : .018*Math.sin(seconds*3)), g.player.z);
       clock.dial.material.opacity = clockRise * (calm ? .66 : .9);
