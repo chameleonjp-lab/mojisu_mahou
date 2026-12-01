@@ -126,6 +126,7 @@ const assert = require("node:assert/strict");
     const backup = await p.evaluate(async () =>
       JSON.stringify(await (await import("./js/contract.js")).readContract()),
     );
+    await ctx.close();
     const mobile = await b.newContext({
       viewport: { width: 402, height: 700 },
       hasTouch: true,
@@ -205,7 +206,7 @@ const assert = require("node:assert/strict");
     await page.reload();
     await page.locator("#name").fill("月");
     await act("start");
-    await page.locator("#health").filter({ hasText: "残敵 2" }).waitFor();
+    await page.locator("#health").filter({ hasText: "残敵 5" }).waitFor();
     await page.locator("#pause").click();
     await act("retire?");
     await act("retire");

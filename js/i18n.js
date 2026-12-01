@@ -23,10 +23,28 @@ const rows = {
   vi: "Dệt phép|Dệt một phép suốt đời và vượt mười đợt tấn công.|Tên (tùy chọn)|Dệt thần chú|Phiêu lưu|Sách phép|Chia sẻ lên X|Cách chơi|Cài đặt|Xếp hạng|Trang chủ|Chốt phép này|Không thể đổi phép suốt đời. Xác nhận?|Quay lại|Phép đã hoàn thành|Ký tự|Chu kỳ|Sức mạnh|Diện tích|Âm thanh|Đồ họa thấp|Hiệu ứng nhẹ|Phím di chuyển|Lưu bản sao|Khôi phục sách|Không thể lưu hoặc đọc sách|Tạm dừng|Tiếp tục|Rút lui|Đợt tiếp|Giữ được tháp|Kết quả|Điểm|Lần thi triển|Hạ cùng lúc|Kỷ lục|Chưa có điểm|Không tải được xếp hạng|Né vùng báo trước. Phép sẽ tự động đánh địch.|Kẻ địch|Lưu bản sao trước khi đổi thiết bị.|Thêm câu này sẽ thành {n} ký tự, vượt giới hạn 60.|Chỉ được chọn tối đa 6 câu.|Thiết bị này đã có một sách phép khác đã liên kết hoặc đang chờ lưu.|Đã lưu điểm. Điểm sẽ được gửi khi có kết nối trở lại.",
   th: "ถักทอเวท|ร่ายเวทหนึ่งบทตลอดชีวิต ฝ่าศึกสิบระลอก|ชื่อ (ไม่บังคับ)|เลือกคาถา|ออกผจญภัย|คัมภีร์เวท|แชร์บน X|วิธีเล่น|ตั้งค่า|อันดับ|หน้าหลัก|ผนึกเวทนี้|เมื่อเลือกแล้วจะเปลี่ยนไม่ได้ตลอดชีวิต ยืนยันหรือไม่|กลับ|เวทสำเร็จแล้ว|ตัวอักษร|ช่วงเวลา|พลัง|พื้นที่|เสียง|กราฟิกต่ำ|ลดแสง|ปุ่มเคลื่อนที่|บันทึกสำเนา|นำเข้าคัมภีร์|บันทึกหรืออ่านไม่ได้|หยุดชั่วคราว|เล่นต่อ|ยอมแพ้|ระลอกถัดไป|ปกป้องหอสำเร็จ|ผลการผจญภัย|คะแนน|จำนวนครั้ง|ล้มพร้อมกัน|สถิติสูงสุด|ยังไม่มีสถิติ|โหลดอันดับไม่ได้|เดินหลบพื้นที่เตือน เวทจะยิงอัตโนมัติ|ศัตรู|บันทึกสำเนาก่อนเปลี่ยนอุปกรณ์|หากเพิ่มจะมี {n} ตัวอักษร เกินขีดจำกัด 60 ตัวอักษร|เลือกได้ไม่เกิน 6 วลี|อุปกรณ์นี้มีคัมภีร์เล่มอื่นที่ผูกไว้แล้วหรือกำลังรอบันทึก|บันทึกคะแนนแล้ว จะส่งเมื่อเชื่อมต่อได้อีกครั้ง",
 };
+const grimoire = {
+  ja: ["詠唱の言葉", "編んだ詠唱", "言葉を選ぶと、ここに詠唱が刻まれます。"],
+  en: ["Words of power", "Your incantation", "Choose a phrase to inscribe it here."],
+  es: ["Palabras de poder", "Tu conjuro", "Elige una frase para inscribirla aquí."],
+  "pt-BR": ["Palavras de poder", "Sua invocação", "Escolha uma frase para gravá-la aqui."],
+  "zh-Hans": ["咒语词句", "编织的咒语", "选择词句，将其铭刻于此。"],
+  "zh-Hant": ["咒語詞句", "編織的咒語", "選擇詞句，將其銘刻於此。"],
+  fr: ["Paroles magiques", "Votre incantation", "Choisissez une formule pour la graver ici."],
+  de: ["Zauberworte", "Dein Zauberspruch", "Wähle einen Vers, um ihn hier einzutragen."],
+  ko: ["주문의 말", "엮은 주문", "구절을 고르면 이곳에 주문이 새겨집니다."],
+  ru: ["Слова силы", "Ваше заклинание", "Выберите фразу, чтобы вписать её сюда."],
+  it: ["Parole di potere", "La tua formula", "Scegli una frase per inciderla qui."],
+  id: ["Kata mantra", "Mantramu", "Pilih frasa untuk mengukirnya di sini."],
+  tr: ["Büyü sözleri", "Büyün", "Buraya işlemek için bir söz seç."],
+  vi: ["Lời phép", "Thần chú của bạn", "Chọn một câu để khắc vào đây."],
+  th: ["ถ้อยคำเวท", "คาถาที่ร้อยเรียง", "เลือกวลีเพื่อจารึกไว้ที่นี่"],
+};
 export const locales = Object.keys(rows);
 export function strings(locale) {
   const values = (rows[locale] || rows.ja).split("|");
-  return Object.fromEntries(keys.map((key, i) => [key, values[i]]));
+  const [chantPhrases, chantOrder, chantHint] = grimoire[locale] || grimoire.ja;
+  return { ...Object.fromEntries(keys.map((key, i) => [key, values[i]])), chantPhrases, chantOrder, chantHint };
 }
 export function detect(language) {
   if (/^zh-(TW|HK|MO|Hant)/i.test(language)) return "zh-Hant";

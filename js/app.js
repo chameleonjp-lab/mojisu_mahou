@@ -7,6 +7,8 @@ import {
   waves,
   types,
 } from "./battle.mjs";
+import { createScore } from "./score.js";
+import { createBattleLabels } from "./battle-labels.js";
 import { readContract, pendingContract, seal, restore } from "./contract.js";
 import { strings, detect, locales } from "./i18n.js";
 import { meaning } from "./meanings.js";
@@ -28,6 +30,9 @@ let settings = {};
 try {
   settings = JSON.parse(localStorage.getItem("mojisu-settings-v1")) || {};
 } catch {}
+const score = createScore();
+score.muted(Boolean(settings.mute));
+const battleLabels = createBattleLabels(arena);
 let lang = locales.includes(settings.lang)
     ? settings.lang
     : detect(navigator.language),
@@ -46,11 +51,12 @@ let screen = "home",
 let last = 0,
   debt = 0,
   frame = 0,
+  aftermath = 0,
+  lastFrameEnd = 0,
   stickId = null,
   origin = [0, 0],
   axis = [0, 0],
-  pressed = new Set(),
-  sound = null;
+  pressed = new Set();
 const defaultKeys = ["KeyW", "KeyA", "KeyS", "KeyD"];
 const keymap = () => settings.keys || defaultKeys;
 const nativeNames = [
@@ -104,30 +110,25 @@ function share() {
     "</a>"
   );
 }
-function tone(freq = 440, duration = 0.1, after = 0) {
-  if (settings.mute || !sound || sound.state !== "running") return;
-  const o = sound.createOscillator(),
-    v = sound.createGain(),
-    s = sound.currentTime + after;
-  o.type = "sine";
-  o.frequency.setValueAtTime(freq, s);
-  v.gain.setValueAtTime(0.0001, s);
-  v.gain.exponentialRampToValueAtTime(0.07, s + 0.015);
-  v.gain.exponentialRampToValueAtTime(0.0001, s + duration);
-  o.connect(v);
-  v.connect(sound.destination);
-  o.start(s);
-  o.stop(s + duration + 0.01);
+function fightMusic() {
+  score.scene(game.wave === 10 ? "final" : game.wave === 5 ? "boss" : "battle");
 }
-function audioUnlock() {
-  if (settings.mute) return;
-  try {
-    sound ??= new (window.AudioContext || window.webkitAudioContext)();
-    if (sound.state === "suspended") sound.resume().catch(() => {});
-  } catch {}
+let menuStage = null, stageModule = null;
+function showStage(mode) {
+  const host = $("menu-stage");
+  if (!host) return;
+  stageModule ??= import("./menu-stage.js");
+  stageModule.then(({createMenuStage}) => {
+    if (!host.isConnected || screen !== mode) return;
+    menuStage ??= createMenuStage();
+    menuStage.mount(host, mode, settings);
+  }).catch(() => { stageModule = null; });
 }
 function entering(page) {
+  menuStage?.mount(null, null, settings);
   screen = page;
+  score.scene(page === "result" ? "results" : "selection", page === "result");
+  score.paused(false);
   viewRequest++;
   document.documentElement.lang = lang;
   app.hidden = false;
@@ -151,7 +152,7 @@ function home() {
   app.innerHTML =
     '<div class="home"><header class="bar">' +
     btn("lang", "◎ language") +
-    '<span class="emblem">✧ SPELLWEAVER</span></header><section class="hero"><h1>' +
+    '<span class="emblem">✧ SPELLWEAVER</span></header><div id="menu-stage" class="home-stage" aria-hidden="true"></div><section class="hero"><h1>' +
     t.title +
     "</h1><p>" +
     t.intro +
@@ -177,6 +178,7 @@ function home() {
     btn("settings", t.settings) +
     btn("rank", t.rank) +
     "</nav></div>";
+  showStage("home");
 }
 function stats(b) {
   return (
@@ -194,14 +196,15 @@ function stats(b) {
 }
 function verse(id) {
   return (
-    "<span>" +
-    phrases[id] +
+    '<span class="verse-text"><span lang="ja">' +
+    phrases[id] + "</span>" +
     (lang === "ja"
       ? ""
       : '<small style="display:block">' + esc(meaning(lang, id)) + "</small>") +
     "</span>"
   );
 }
+const verseMarks = ["✹","☾","≋","ϟ","✧","✶","♩","☽","✷","✵","♬","✦"];
 function phraseChoice(id, length) {
   const selected = ids.includes(id);
   const total = length + phrases[id].length;
@@ -212,10 +215,9 @@ function phraseChoice(id, length) {
   }
   return btn(
     "phrase:" + id,
-    verse(id) +
-      " <small>" +
-      phrases[id].length +
-      "</small>" +
+    '<span class="choice-seal" aria-hidden="true">' +
+      (selected ? ids.indexOf(id) + 1 : verseMarks[id]) + "</span>" + verse(id) +
+      ' <small class="letter-count" aria-label="' + phrases[id].length + ' ' + esc(t.chars) + '">' + phrases[id].length + (lang === "ja" ? "字" : "") + '</small>'  +
       (reason ? '<small class="limit-reason">' + reason + "</small>" : ""),
     selected ? "selected" : "",
     (reason ? "disabled " : "") + 'aria-pressed="' + selected + '"',
@@ -229,35 +231,37 @@ function edit() {
   }
   const b = ids.length ? spell(ids) : null,
     y = screen === "edit" ? scrollY : 0;
-  page(
-    "edit",
-    t.choose,
-    '<article class="paper"><div class="shelf">' +
-      phrases.map((_, i) => phraseChoice(i, b?.length || 0)).join("") +
-      '</div><ol class="lines">' +
-      ids
-        .map(
-          (id, i) =>
-            "<li>" +
-            verse(id) +
-            btn("up:" + i, "↑", "", i === 0 ? "disabled" : "") +
-            btn("down:" + i, "↓", "", i === ids.length - 1 ? "disabled" : "") +
-            btn("phrase:" + id, "×") +
-            "</li>",
-        )
-        .join("") +
-      "</ol>" +
-      stats(b) +
-      '<div class="preview"><span class="scale"><i style="--d:' +
-      (b?.radius || 0) * 10 +
-      'px"></i></span><small>' +
-      ids.length +
-      " / 6 · " +
-      (b?.length || 0) +
-      " / 60</small></div>" +
-      btn("confirm", t.confirm, "primary", b ? "" : "disabled") +
-      "</article>",
-  );
+  const focusAction = screen === "edit" ? document.activeElement?.dataset.do : null;
+  const focusInShelf = Boolean(document.activeElement?.closest(".shelf"));
+  entering("edit");
+  const sequence = ids.map((id, i) =>
+    '<li><b class="order-no">' + (i + 1) + '</b>' + verse(id) +
+    btn("up:" + i, "↑", "", i === 0 ? "disabled" : "") +
+    btn("down:" + i, "↓", "", i === ids.length - 1 ? "disabled" : "") +
+    btn("phrase:" + id, "×") + "</li>").join("");
+  const count = ids.length + " / 6";
+  app.innerHTML =
+    '<section class="page scriptorium"><div class="frame">' +
+    '<header class="grimoire-head">' + btn("home", "‹ " + t.back) +
+    '<div id="menu-stage" class="book-stage" aria-hidden="true"></div><h2>' + t.choose + "</h2></header>" +
+    '<article class="grimoire"><div class="leaf source-leaf"><div class="leaf-heading">' +
+    '<h3>' + t.chantPhrases + '</h3>' +
+    btn("view-chant", count + " ↓", "to-weave", 'aria-label="' + esc(t.chantOrder + " " + count) + '"') +
+    '</div><div class="shelf">' +
+    phrases.map((_, i) => phraseChoice(i, b?.length || 0)).join("") +
+    '</div></div><section class="leaf bound-leaf" id="woven-chant" tabindex="-1"><div class="leaf-heading"><h3>' +
+    t.chantOrder + '</h3><span class="folio-count">' + count + '</span></div>' +
+    (sequence ? '<ol class="lines">' + sequence + '</ol>' : '<p class="blank-verse">' + t.chantHint + '</p>') +
+    stats(b) + '<div class="preview"><span class="scale"><i style="--d:' +
+    (b?.radius || 0) * 10 + 'px"></i></span><small>' + t.chars + ' · ' +
+    (b?.length || 0) + ' / 60</small></div>' +
+    btn("confirm", t.confirm, "primary", b ? "" : "disabled") +
+    "</section></article></div></section>";
+  if (focusAction) {
+    const section = app.querySelector(focusInShelf ? ".shelf" : ".bound-leaf");
+    section?.querySelector('[data-do="' + CSS.escape(focusAction) + '"]:enabled')?.focus({ preventScroll: true });
+  }
+  showStage("edit");
   window.scrollTo(0, y);
 }
 function book(mode = "book") {
@@ -431,15 +435,19 @@ async function start() {
       world = mod.makeWorld($("world"));
     }
     world.reset();
+    battleLabels.reset();
+    aftermath = 0;
     game = adventure(spell(record.ids));
     nextWave(game);
     run = beginRun(settings.name || "");
     screen = "battle";
+    menuStage?.mount(null, null, settings);
+    fightMusic();
     arena.hidden = false;
     app.hidden = true;
     overlay.hidden = true;
     resetInput();
-    last = 0;
+    lastFrameEnd = last = 0;
     debt = 0;
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(loop);
@@ -464,63 +472,59 @@ function hud() {
     " " +
     (waves[game.wave - 1].length - game.spawn + game.enemies.length);
   $("hpfill").style.width = game.hp + "%";
-  const frac = game.charge / game.book.interval,
-    n = game.book.length * frac;
-  let sum = 0;
-  const line =
-    game.book.lines.find((s) => {
-      sum += s.length;
-      return sum > n;
-    }) || game.book.lines.at(-1);
-  const used = Math.max(
-    0,
-    Math.min(line.length, Math.floor(n - (sum - line.length))),
-  );
-  $("chant").innerHTML =
-    "<u>" + line.slice(0, used) + "</u>" + line.slice(used);
+  const frac = game.charge / game.book.interval;
   $("remaining").textContent =
     ((game.book.interval - game.charge) / 1000).toFixed(1) + " s";
   $("progress").style.width = frac * 100 + "%";
-  const boss = game.enemies.find((e) => e.type === "M" || e.type === "Z");
-  $("boss").innerHTML = boss
-    ? (lang === "ja" ? (boss.type === "M" ? "鐘の番人" : "蝕の司祭") : "BOSS") +
-      '<span class="bossbar"><i style="width:' +
-      (boss.hp / types[boss.type][0]) * 100 +
-      '%"></i></span>'
-    : "";
+  const label = $("boss");
+  if (game.wave !== 5 && game.wave !== 10) {
+    if (label.hasChildNodes()) label.replaceChildren();
+    return;
+  }
+  const type = game.wave === 5 ? "M" : "Z";
+  const max = types[type][0], count = waves[game.wave - 1].length;
+  const hp = game.enemies.reduce((sum, e) => sum + e.hp, (count - game.spawn) * max);
+  if (!label.firstElementChild || label.dataset.wave !== String(game.wave)) {
+    label.dataset.wave = String(game.wave);
+    label.textContent = lang === "ja" ? (type === "M" ? "鐘の番人" : "蝕の司祭") : "BOSS";
+    const bar = document.createElement("span");
+    bar.className = "bossbar";
+    bar.append(document.createElement("i"));
+    label.append(bar);
+  }
+  label.querySelector("i").style.width = 100 * hp / (max * count) + "%";
 }
 function loop(ts) {
   if (screen !== "battle") return;
   const elapsed = last ? ts - last : 0;
   last = ts;
-  if (last && elapsed > 2000) {
+  if (lastFrameEnd && ts - lastFrameEnd > 2000) {
     pause();
     return;
   }
-  debt += Math.min(elapsed, 100);
-  const movement = move();
+  const dt = Math.min(elapsed, 100) / 1000;
+  const fighting = game.phase === "fight";
+  const movement = fighting ? move() : [0, 0];
+  if (fighting) debt += dt * 1000;
   while (debt >= 10 && game.phase === "fight") {
     tick(game, ...movement);
     debt -= 10;
   }
-  for (const ev of game.events) {
-    if (ev.kind === "cast") {
-      tone(660, 0.14);
-      tone(990, 0.23, 0.07);
-    }
-    if (ev.kind === "hurt") tone(130, 0.16);
-  }
-  world.render(game, elapsed / 1000, movement, settings.low, settings.calm);
+  for (const ev of game.events) score.event(ev, game.book);
+  world.render(game, dt, movement, settings.low, settings.calm);
+  battleLabels.render(game, world, dt);
   game.events.length = 0;
   hud();
-  if (game.phase === "between") {
-    screen = "between";
-    tone(784, 0.25);
-    modal("WAVE " + game.wave + " / 10 ✓", btn("next", t.next, "primary"));
-    return;
-  }
-  if (game.phase !== "fight") {
-    finish();
+  // Keep the fatal hit, its damage and sound on screen before showing a modal.
+  if (game.phase !== "fight" && !fighting) aftermath += dt;
+  lastFrameEnd = performance.now();
+  if (aftermath >= 1.55) {
+    if (game.phase === "between") {
+      screen = "between";
+      score.scene(null, true);
+      score.cue("wave");
+      modal("WAVE " + game.wave + " / 10 ✓", btn("next", t.next, "primary"));
+    } else finish();
     return;
   }
   frame = requestAnimationFrame(loop);
@@ -538,16 +542,18 @@ function modal(title, actions) {
 function pause() {
   if (screen !== "battle") return;
   screen = "pause";
+  score.paused(true);
   cancelAnimationFrame(frame);
-  modal(t.pause, btn("resume", t.resume, "primary") + btn("retire?", t.retire));
+  modal(t.pause, btn("resume", t.resume, "primary") + (game.phase === "fight" ? btn("retire?", t.retire) : ""));
 }
 function resume() {
   if (!["pause", "between"].includes(screen)) return;
   screen = "battle";
   overlay.hidden = true;
   resetInput();
-  debt = 0;
-  last = 0;
+  fightMusic();
+  score.paused(false);
+  lastFrameEnd = last = 0;
   frame = requestAnimationFrame(loop);
 }
 function finish() {
@@ -613,8 +619,8 @@ document.addEventListener("click", async (e) => {
   if (!button || button.disabled || busy) return;
   const [a, val] = button.dataset.do.split(":");
   const i = Number(val);
-  audioUnlock();
-  tone(400, 0.04);
+  score.unlock();
+  score.cue("tap");
   if (a === "home") {
     binding = null;
     notice = "";
@@ -633,6 +639,10 @@ document.addEventListener("click", async (e) => {
     t = strings(lang);
     persist();
     home();
+  } else if (a === "view-chant") {
+    const order = $("woven-chant");
+    order?.focus({ preventScroll: true });
+    order?.scrollIntoView({ block: "start" });
   } else if (a === "edit") edit();
   else if (a === "phrase" && screen === "edit") {
     ids = ids.includes(i) ? ids.filter((v) => v !== i) : [...ids, i];
@@ -648,8 +658,7 @@ document.addEventListener("click", async (e) => {
     try {
       record = await seal(ids);
       notice = "";
-      tone(660, 0.25);
-      tone(880, 0.35, 0.2);
+      score.cue("seal");
       book("done");
     } catch {
       try {
@@ -693,10 +702,14 @@ document.addEventListener("click", async (e) => {
   else if (a === "next" && screen === "between") {
     nextWave(game);
     world.reset();
+    battleLabels.reset();
+    aftermath = 0;
+    debt = 0;
     resume();
   } else if (a === "retire?" && screen === "pause")
     modal(t.retire + "?", btn("resume", t.resume) + btn("retire", t.retire));
   else if (a === "retire" && screen === "pause") {
+    if (game.phase !== "fight") return;
     game.phase = "retired";
     finish();
   }
@@ -711,6 +724,10 @@ document.addEventListener("change", async (e) => {
   if (e.target.dataset.setting) {
     const k = e.target.dataset.setting;
     settings[k] = k === "mute" ? !e.target.checked : e.target.checked;
+    if (k === "mute") {
+      score.muted(settings.mute);
+      if (!settings.mute) score.unlock();
+    }
     persist();
   }
   if (e.target.id === "import" && e.target.files?.length && !record && !busy) {
@@ -805,7 +822,6 @@ addEventListener("orientationchange", () => {
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     pause();
-    sound?.suspend().catch(() => {});
   }
 });
 addEventListener("pageshow", async () => {

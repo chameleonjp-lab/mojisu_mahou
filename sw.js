@@ -1,7 +1,7 @@
 // Cache only this game's versioned shell; leave API requests and other games alone.
 const root = new URL("./", self.location.href),
   prefix = "mojisu-mahou:" + root.pathname + ":",
-  cacheName = prefix + "20261201.2";
+  cacheName = prefix + "20261201.3";
 const files = [
   "",
   "index.html",
@@ -13,9 +13,16 @@ const files = [
   "js/contract.js",
   "js/battle.mjs",
   "js/world.js",
+  "js/battle-labels.js",
+  "js/patterns.mjs",
+  "js/score.js",
+  "js/effects.js",
+  "js/figures.js",
   "vendor/three.module.min.js",
-  "assets/spellweaver.webp",
-  "assets/twilight.webp",
+  "js/tower.js",
+  "js/menu-stage.js",
+  "js/dance.js",
+  "assets/incantation.woff",
 ];
 self.addEventListener("install", (event) =>
   event.waitUntil(
