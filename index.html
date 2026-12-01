@@ -10,12 +10,12 @@
     <title>文字数魔法｜詠唱を編む魔法使い</title>
     <meta
       name="description"
-      content="一生にひとつの魔法を編み、塔の上で全10ウェーブの攻撃をかわすアニメ調3Dアクション。"
+      content="冒険ごとに詠唱を選び、塔の上で全10ウェーブの攻撃をかわすアニメ調3Dアクション。"
     />
     <meta property="og:title" content="文字数魔法" />
     <meta
       property="og:description"
-      content="一生にひとつの魔法を編み、夜の塔を駆け抜ける。"
+      content="冒険ごとに詠唱を選び、夜の塔を駆け抜ける。"
     />
     <meta
       property="og:image"
@@ -35,7 +35,7 @@
       <div id="speech-layer"></div>
       <div id="hit-layer" aria-hidden="true"></div>
       <div class="hud">
-        <div id="clock"><strong id="remaining"></strong><div><i id="progress"></i></div></div>
+        <div id="clock"><strong id="remaining"></strong><span id="speed" hidden>×2</span><div><i id="progress"></i></div></div>
         <div class="vitals">
           <div class="hudtop">
             <b id="wave"></b><span id="health"></span><button id="pause" aria-label="Pause">Ⅱ</button>
@@ -47,6 +47,7 @@
       <div id="pad" role="region" aria-label="Move">
         <div id="stick"><i></i></div>
       </div>
+      <div id="wave-clear" role="status" hidden></div>
       <div id="overlay" hidden></div>
     </section>
     <script type="module" src="./js/app.js"></script>

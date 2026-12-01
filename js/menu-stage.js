@@ -87,14 +87,14 @@ export function createMenuStage() {
   const main=new T.DirectionalLight(0xffe0ad,2.15); main.position.set(-3,5,5);scene.add(main);
   const rim=new T.DirectionalLight(0xa4cfff,1.9);rim.position.set(2,3,-3);scene.add(rim);
   let host=null,mode=null,frame=0,last=0,seconds=0,calm=false,low=false;
-  let width=0,height=0,density=0;
+  let width=0,height=0,density=0, frozen=false;
   function stop() {cancelAnimationFrame(frame);frame=0;last=0;}
   function draw(now) {
     frame=0;
     if(!host?.isConnected || document.hidden) return;
-    const dt=last?Math.max(0,(now-last)/1000):0;
+    const dt=last && !frozen?Math.max(0,(now-last)/1000):0;
     const minFrame=low?1/24:1/30;
-    if(last && dt<minFrame-.002) { frame=requestAnimationFrame(draw);return; }
+    if(!frozen && last && dt<minFrame-.002) { frame=requestAnimationFrame(draw);return; }
     last=now;seconds+=dt;
     const w=host.clientWidth,h=host.clientHeight,dpr=Math.min(devicePixelRatio||1,low?1:1.6);
     if(!w || !h) return;
@@ -115,7 +115,7 @@ export function createMenuStage() {
       prop.armillary.rotation.y=calm?.45:seconds*.32;
     }
     renderer.render(scene,camera);
-    if (dancing || !calm) frame=requestAnimationFrame(draw);
+    if (!frozen && (dancing || !calm)) frame=requestAnimationFrame(draw);
   }
   function mount(target,next,settings) {
     stop(); host=target;mode=next;low=Boolean(settings.low);
@@ -126,5 +126,11 @@ export function createMenuStage() {
   }
   document.addEventListener("visibilitychange",()=>{ stop();if(!document.hidden && host) draw(performance.now()); });
   addEventListener("resize",()=>{if(host?.isConnected && !frame) draw(performance.now());});
-  return {mount};
+  function freeze(value) {
+    if (frozen === value) return;
+    frozen = value;
+    stop();
+    if (host?.isConnected) draw(performance.now());
+  }
+  return {mount, freeze};
 }

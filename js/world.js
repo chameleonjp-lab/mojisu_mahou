@@ -36,6 +36,46 @@ function cone(top, bottom, height, sides = 16) {
     () => new T.CylinderGeometry(top, bottom, height, sides),
   );
 }
+// Paint the stationary dial once. The two hands pivot independently of the mage.
+function makeClockCircle() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const c = canvas.getContext("2d");
+  c.translate(128, 128);
+  c.lineCap = "round";
+  c.fillStyle = "rgba(26,57,91,.50)";
+  c.beginPath(); c.arc(0, 0, 119, 0, 2*Math.PI); c.fill();
+  c.strokeStyle = "#a6f5ff";
+  for (const [radius, width] of [[121,3],[115,1.5],[90,2]]) {
+    c.lineWidth = width;
+    c.beginPath(); c.arc(0,0,radius,0,2*Math.PI); c.stroke();
+  }
+  for (let n = 0; n < 60; n++) {
+    c.save(); c.rotate(n * Math.PI / 30);
+    c.lineWidth = n % 5 ? 1.7 : 4;
+    c.beginPath(); c.moveTo(0,-112); c.lineTo(0,n % 5 ? -108 : -100); c.stroke();
+    c.restore();
+  }
+  c.fillStyle = "#fff4c2"; c.textAlign = "center"; c.textBaseline = "middle";
+  c.font = "bold 21px Georgia, serif";
+  for (const [label,x,y] of [["XII",0,-77],["III",77,0],["VI",0,77],["IX",-77,0]]) c.fillText(label,x,y);
+  const texture = new T.CanvasTexture(canvas); texture.colorSpace = T.SRGBColorSpace;
+  const dial = new T.Mesh(new T.PlaneGeometry(2.85,2.85),
+    new T.MeshBasicMaterial({map:texture, transparent:true, depthWrite:false}));
+  dial.rotation.x = -Math.PI/2;
+  function hand(length, width, color) {
+    const shape = new T.Shape();
+    shape.moveTo(0,length); shape.lineTo(-width,.16); shape.lineTo(0,-.21);
+    shape.lineTo(width,.16); shape.closePath();
+    const mesh = new T.Mesh(new T.ShapeGeometry(shape), new T.MeshBasicMaterial({color, side:T.DoubleSide}));
+    mesh.position.z = .015; dial.add(mesh);
+    return mesh;
+  }
+  const minute = hand(1.15,.046,0xabffff), hour = hand(.78,.072,0xffdc8b);
+  const hub = new T.Mesh(new T.CircleGeometry(.10,12), new T.MeshBasicMaterial({color:0xfff2cc}));
+  hub.position.z = .026; dial.add(hub);
+  return { dial, minute, hour };
+}
 export function makeWorld(canvas) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -100,6 +140,9 @@ export function makeWorld(canvas) {
   shadow(player, 0.52);
   player.scale.setScalar(1.18);
   scene.add(player);
+  const clock = makeClockCircle();
+  scene.add(clock.dial);
+  let clockRise = 1;
   const actors = new Map();
   const effects = createEffects(scene);
   const projected = new T.Vector3(), muzzle = new T.Vector3();
@@ -113,7 +156,9 @@ export function makeWorld(canvas) {
   let lastW = 0,
     lastH = 0,
     lastRatio = 0;
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   function render(g, dt, movement, low, calm) {
+    calm = calm || reducedMotion.matches;
     const w = canvas.clientWidth,
       h = canvas.clientHeight,
       ratio = Math.min(devicePixelRatio || 1, low ? 1 : 1.7);
@@ -152,7 +197,16 @@ export function makeWorld(canvas) {
     camera.position.set(x, 11, z + 16);
     camera.lookAt(x, 0.25, z - 1.35);
     player.position.set(g.player.x, 0, g.player.z);
-    const moving = Math.hypot(...movement) > 0.05;
+    const moving = g.phase === "fight" && g.chantRate === 1;
+    clock.dial.visible = g.phase === "fight" && g.chantRate === 2;
+    if (clock.dial.visible) {
+      const seconds = g.time * g.chantRate / 1000;
+      clockRise = Math.min(1, clockRise + dt * 6);
+      clock.dial.position.set(g.player.x, .035 + clockRise*.08 + (calm ? 0 : .018*Math.sin(seconds*3)), g.player.z);
+      clock.dial.material.opacity = clockRise * (calm ? .66 : .9);
+      clock.minute.rotation.z = -seconds * Math.PI * (calm ? .8 : 1.8) - .4;
+      clock.hour.rotation.z = -seconds * Math.PI * .24 + 1.5;
+    } else clockRise = 0;
     if (moving) player.rotation.y = Math.atan2(movement[0], movement[1]);
     playerCast = Math.max(0, playerCast - dt * 2.2);
     playerHurt = Math.max(0, playerHurt - dt * 3);
@@ -199,6 +253,7 @@ export function makeWorld(canvas) {
     framingTarget = cameraX = null; linger = 0;
     player.rotation.y = 0;
     playerHurt = playerCast = 0;
+    clockRise = 1;
   }
   return { render, project, reset };
 }

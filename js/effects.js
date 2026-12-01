@@ -29,8 +29,7 @@ const bell = new T.LatheGeometry(
   12,
 );
 const hoop = new T.TorusGeometry(1, 0.045, 5, 44);
-const pillar = new T.CylinderGeometry(0.14, 1, 1, 6, 1, true);
-// A pointed, camera-facing glint around the leading crystal, also visible end-on.
+// A local glow at the lightning impact and the jewel that calls it down.
 function glintMap() {
   const size = 64,
     pixels = new Uint8Array(size * size * 4);
@@ -49,17 +48,12 @@ function glintMap() {
   return tex;
 }
 const glint = glintMap();
-const yAxis = new T.Vector3(0, 1, 0);
 const transform = new T.Object3D();
-const direction = new T.Vector3();
-const tip = new T.Vector3();
-const previous = new T.Vector3();
-
-const spells = [
-  { light: 0xcfffff, color: 0x44dbee, ink: 0x137099, flight: 0.23, tail: 0.61 },
-  { light: 0xfff2b7, color: 0x56f0ce, ink: 0x187c87, flight: 0.31, tail: 0.73 },
-  { light: 0xf0edff, color: 0x94bdff, ink: 0x5048ae, flight: 0.34, tail: 0.87 },
-  { light: 0xfff2c7, color: 0xb9c0ff, ink: 0x6255b7, flight: 0.43, tail: 1.02 },
+const lightningTiers = [
+  { color: 0x2676fa, light: 0xaddaff, ink: 0x123f9e, trunks: 1, forks: 0, arcs: 0, seconds: .55 },
+  { color: 0x2363fa, light: 0x9ad6ff, ink: 0x1736a2, trunks: 1, forks: 2, arcs: 0, seconds: .70 },
+  { color: 0x2954ef, light: 0xabddff, ink: 0x1039aa, trunks: 2, forks: 2, arcs: 2, seconds: .88 },
+  { color: 0x374be9, light: 0xb6e4ff, ink: 0x162fa8, trunks: 4, forks: 3, arcs: 4, seconds: 1.12 },
 ];
 
 const hostile = {
@@ -114,20 +108,14 @@ const floorFragment = `
     vec3 paint;
     float alpha;
     if (mode == 2) {
-      float t = radial/r;
       float ripple = stroke(radial - r * (.16 + .84 * progress), .043);
       float inner = 0.;
       if (rings > 1.5) inner = stroke(radial - r*.70, .021);
       if (rings > 2.5) inner = max(inner, stroke(radial - r*.44, .019));
-      // Etched compass points and minute marks; their tips stay inside the cast radius.
-      float clock = abs(sin(angle*12.));
-      float ticks = (1.-smoothstep(.08,.21,clock)) * smoothstep(.83,.87,t);
-      float diamond = abs(p.x) + abs(p.y);
-      float compass = stroke(diamond - r*.43, .017) * step(1.5, rings);
-      float lines = max(rim, max(inner, max(compass, ticks)));
-      paint = mix(ink, color, max(.16, max(ripple, lines)));
-      paint = mix(paint, light, max(rim*.84, ripple*.76));
-      alpha = .16 + .49*ripple + .75*max(rimInk, max(inner, max(compass,ticks)));
+      float lines = max(rim,max(inner,ripple));
+      paint = mix(ink,color,.40 + .60*lines);
+      paint = mix(paint,light,.70*max(rim,ripple));
+      alpha = .075 + .42*ripple + .70*max(rimInk,inner);
     } else {
       float stripes = shape == 1 || shape == 2
         ? p.y - abs(p.x)*.68
@@ -420,25 +408,33 @@ function buildStrike(scene, w, low) {
 }
 
 const trailVertex = `
-  attribute float pathStep;
-  attribute float across;
+  attribute float pathStep, across;
+  attribute vec3 tangent;
+  uniform float width;
   varying float vStep, vAcross;
   void main() {
     vStep = pathStep; vAcross = across;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+    vec4 pos = modelViewMatrix * vec4(position,1.);
+    vec2 axis = (mat3(modelViewMatrix) * tangent).xy;
+    vec2 side = vec2(-axis.y, axis.x) / max(length(axis), .001);
+    pos.xy += width * across * side;
+    gl_Position = projectionMatrix * pos;
   }
 `;
 const trailFragment = `
   varying float vStep, vAcross;
   uniform vec3 color, light;
-  uniform float head, tail, opacity;
+  uniform float head, tail, opacity, surge;
   void main() {
     if (vStep > head || vStep < tail) discard;
     float strength = smoothstep(tail - .001, tail + .20, vStep);
-    float taper = .23 + .77*strength;
+    float pulse = 1.-smoothstep(.015,.18,abs(vStep-surge));
+    float taper = (.23 + .77*strength) * (.82 + .18*pulse);
+    taper *= mix(.35,1.,smoothstep(0.,.065,vStep));
     float across = abs(vAcross)/taper;
-    float alpha = (1.-smoothstep(.70,1.,across))*strength*opacity;
-    vec3 c = mix(color, light, (1.-smoothstep(.06,.54,across))*.95);
+    float alpha = (1.-smoothstep(.34,1.,across))*strength*opacity;
+    vec3 c = mix(color, light, (1.-smoothstep(.04,.34+.18*pulse,across))*.94);
+    c = mix(c,light,.28*pulse);
     gl_FragColor = vec4(c, alpha);
     #include <colorspace_fragment>
   }
@@ -448,19 +444,14 @@ function makeTrail(root, points, width, palette) {
     indices = [],
     steps = [],
     sides = [];
-  const forward = new T.Vector3().subVectors(points.at(-1), points[0]);
-  const distance = Math.hypot(forward.x, forward.z);
-  const sideX = distance > 0.01 ? forward.z / distance : 1;
-  const sideZ = distance > 0.01 ? -forward.x / distance : 0;
+  const tangents = [];
+  const tangent = new T.Vector3();
   for (let i = 0; i < points.length; i++) {
-    const p = points[i],
-      step = i / (points.length - 1);
+    const p = points[i], step = i / (points.length - 1);
+    tangent.subVectors(points[Math.min(points.length-1,i+1)], points[Math.max(0,i-1)]).normalize();
     for (const side of [-1, 1]) {
-      vertices.push(
-        p.x + sideX * width * side,
-        p.y,
-        p.z + sideZ * width * side,
-      );
+      vertices.push(p.x, p.y, p.z);
+      tangents.push(tangent.x, tangent.y, tangent.z);
       steps.push(step);
       sides.push(side);
     }
@@ -471,12 +462,15 @@ function makeTrail(root, points, width, palette) {
   }
   const geometry = new T.BufferGeometry();
   geometry.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+  geometry.setAttribute("tangent", new T.Float32BufferAttribute(tangents, 3));
   geometry.setAttribute("pathStep", new T.Float32BufferAttribute(steps, 1));
   geometry.setAttribute("across", new T.Float32BufferAttribute(sides, 1));
   geometry.setIndex(indices);
   const uniforms = {
     color: { value: new T.Color(palette.color) },
     light: { value: new T.Color(palette.light) },
+    width: { value: width },
+    surge: { value: 0 },
     head: { value: 0 },
     tail: { value: -0.22 },
     opacity: { value: 1 },
@@ -495,181 +489,100 @@ function makeTrail(root, points, width, palette) {
   return mesh;
 }
 
-// Local coordinates end at the target. The four silhouettes are a dart, woven
-// ribbons, forked lightning and a high comet that descends through a halo.
-function spellPath(startX, startY, startZ, tier, strand) {
-  const distance = Math.hypot(startX, startZ) || 1;
-  const sideX = startZ / distance,
-    sideZ = -startX / distance;
-  const pts = [];
-  const count = tier === 2 ? 12 : 36;
-  for (let i = 0; i <= count; i++) {
-    const t = i / count,
-      arch = Math.sin(t * Math.PI);
-    let lift = 0.4 * arch,
-      side = 0;
-    if (tier === 1) {
-      const turn = t * TAU + strand * Math.PI;
-      side = Math.sin(turn) * 0.44 * arch;
-      lift = (0.7 + 0.34 * Math.cos(turn)) * arch;
-    } else if (tier === 2) {
-      const jag = Math.sin(i * 8.72 + strand * 1.7);
-      side = (0.44 * jag + strand * 0.38) * arch;
-      lift = (0.9 + 0.55 * Math.cos(i * 5.12 + strand)) * arch;
-    } else if (tier === 3) {
-      side = Math.sin(t * TAU + (strand * TAU) / 3) * 0.54 * arch;
-      lift = (2.92 + 0.38 * Math.cos(t * TAU + (strand * TAU) / 3)) * arch;
+// The centre bolt is visible all the way to the ground on the damage frame.
+function jaggedPath(start, end, segments, spread, phase, ground = false) {
+  const path = [];
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const point = new T.Vector3().lerpVectors(start,end,t);
+    if (i && i < segments) {
+      const envelope = Math.sin(t*Math.PI) * spread;
+      point.x += envelope * Math.sin(i*2.39 + phase);
+      point.z += envelope * Math.cos(i*3.73 + phase);
+      if (ground) point.y += envelope * .28 * Math.abs(Math.sin(i*4.17));
     }
-    pts.push(
-      new T.Vector3(
-        startX * (1 - t) + sideX * side,
-        startY * (1 - t) + 0.36 * t + lift,
-        startZ * (1 - t) + sideZ * side,
-      ),
-    );
+    path.push(point);
   }
-  return pts;
-}
-function pointOn(points, t, out) {
-  const f = clamp(t) * (points.length - 1);
-  const i = Math.min(points.length - 2, Math.floor(f));
-  return out.lerpVectors(points[i], points[i + 1], f - i);
+  return path;
 }
 
 function buildSpell(scene, event, length, low, origin) {
   const tier = length <= 12 ? 0 : length <= 24 ? 1 : length <= 40 ? 2 : 3;
-  const palette = spells[tier],
-    flight = palette.flight,
-    tail = palette.tail;
-  const root = rootAt(scene, event);
-  const seal = floorMark(
-    { ...event, shape: "circle" },
-    2,
-    palette,
-    Math.ceil(length / 20),
-  );
+  const palette = lightningTiers[tier], duration = palette.seconds;
+  const root = rootAt(scene,event);
+  const seal = floorMark({...event, shape:"circle"},2,palette,Math.ceil(length/20));
   root.add(seal);
-  const count = [1, 2, 2, 3][tier],
-    trails = [];
-  for (let i = 0; i < count; i++) {
-    const pts = spellPath(
-      origin.x - event.x,
-      origin.y ?? 2.18,
-      origin.z - event.z,
-      tier,
-      i,
-    );
-    const width = [0.12, 0.12, 0.17, 0.19][tier] * (i ? 0.73 : 1);
-    const ribbon = makeTrail(root, pts, width, palette);
-    const star = piece(root, crystal, i ? palette.color : palette.light);
-    star.scale.set(width * 1.8, width * (tier === 3 ? 3.8 : 2.75), width * 1.8);
-    trails.push({ pts, ribbon, star });
+  const filament = .125 + .0038*length, height = 6.1 + length*.060;
+  const phase = event.x*1.73 + event.z*.94 + length*.37;
+  const strokes = [], target = new T.Vector3(0,.11,0);
+  function stroke(points, width, delay, kind) {
+    const mesh = makeTrail(root,points,width,palette);
+    mesh.name = kind;
+    strokes.push({mesh, delay});
+    return points;
   }
-  const flare = new T.Sprite(
-    new T.SpriteMaterial({
-      map: glint,
-      color: palette.light,
-      transparent: true,
-      depthWrite: false,
-    }),
-  );
-  flare.renderOrder = 4;
-  root.add(flare);
-  const n = (low ? 4 : 7) + tier * (low ? 2 : 4);
-  const sparks = facets(root, palette, n);
-  let shaft, crown;
-  if (tier === 3) {
-    shaft = piece(root, pillar, palette.light);
-    crown = piece(root, hoop, palette.color);
-    crown.rotation.x = Math.PI / 2;
+  function polar(radius, angle, y) {
+    return new T.Vector3(radius*Math.cos(angle), y, radius*Math.sin(angle));
   }
+  const top = polar(.55 + event.r*.14,phase,height);
+  const spine = stroke(jaggedPath(top,target,8+tier*2,filament*2.9,phase),filament,0,"thunderbolt");
+  for (let i = 0; i < palette.trunks - 1; i++) {
+    const angle = phase + (tier === 2 ? Math.PI : i*TAU/3);
+    const landing = tier === 2 ? target : polar(event.r*.52,angle,.11);
+    const sky = polar(event.r*(tier === 2 ? .78 : .91),angle,height*(.84+.04*i));
+    stroke(jaggedPath(sky,landing,8,filament*2.2,phase+i+2),filament*.72,.045+.047*i,"thunderbolt");
+  }
+  for (let i = 0; i < palette.forks; i++) {
+    const joint = spine[Math.floor(spine.length*(.30+i*.12))];
+    const angle = phase + .5 + i*TAU/palette.forks;
+    const end = polar(event.r*(.49+.07*i),angle,.19);
+    stroke(jaggedPath(joint,end,6,filament*1.8,phase-i),filament*.48,.025+.018*i,"lightning-fork");
+  }
+  const arcCount = low ? Math.ceil(palette.arcs/2) : palette.arcs;
+  for (let i = 0; i < arcCount; i++) {
+    const angle = phase + i*TAU/arcCount;
+    const end = polar(event.r*.85,angle,.09);
+    stroke(jaggedPath(target,end,7,event.r*.10,phase+i,true),filament*.50,.09,"ground-arc");
+  }
+  function glow(parent, color) {
+    const sprite = new T.Sprite(new T.SpriteMaterial({map:glint,color,transparent:true,depthWrite:false}));
+    parent.add(sprite);
+    return sprite;
+  }
+  const impact = glow(root,palette.light), wand = glow(root,palette.color);
+  impact.position.y = .31;
+  wand.position.set(origin.x-event.x,origin.y ?? 2.18,origin.z-event.z);
+  const sparks = facets(root,palette,(low ? 3 : 6) + tier*(low ? 1 : 3));
   return {
-    root,
-    duration: flight + tail,
+    root, duration,
     draw(age, calm) {
-      const head = clamp(age / flight);
-      const hit = clamp((age - flight) / tail);
-      for (let i = 0; i < trails.length; i++) {
-        const { pts, ribbon, star } = trails[i];
-        const u = ribbon.material.uniforms;
-        u.head.value = head;
-        u.tail.value = Math.min(
-          1,
-          head - (tier === 2 ? 1.05 : 0.74) + hit * 1.85,
-        );
-        ribbon.visible = u.tail.value < head;
-        u.opacity.value = (i ? 0.76 : 1) * (1 - hit);
-        star.visible = age < flight;
-        if (star.visible) {
-          pointOn(pts, head, star.position);
-          pointOn(pts, head + 0.012, tip);
-          pointOn(pts, head - 0.012, previous);
-          direction.subVectors(tip, previous).normalize();
-          star.quaternion.setFromUnitVectors(yAxis, direction);
-        }
+      const t = clamp(age/duration);
+      const fade = 1-smooth(t), brightness = calm ? .66 : 1;
+      for (const {mesh,delay} of strokes) {
+        mesh.visible = age >= delay;
+        if (!mesh.visible) continue;
+        const u = mesh.material.uniforms;
+        u.head.value = delay ? clamp((age-delay)/.11) : 1;
+        u.surge.value = calm ? -1 : (age-delay)/.15;
+        u.tail.value = -.22;
+        u.opacity.value = brightness*fade;
       }
-      if (age < flight) {
-        flare.position.copy(trails[0].star.position);
-        flare.scale.setScalar(0.95 + 0.24 * tier);
-        flare.material.opacity = calm ? 0.6 : 0.86;
-      } else {
-        flare.position.set(0, 0.48 + 0.2 * tier + hit * 0.3, 0);
-        const span = Math.min(event.r * 1.55, 2.2 + tier * 0.55);
-        flare.scale.setScalar(span * (0.65 + 0.35 * smooth(clamp(hit * 4))));
-        flare.material.opacity = (calm ? 0.52 : 0.85) * (1 - hit);
-      }
-      seal.material.uniforms.progress.value = smooth(clamp(hit * 2.8));
-      seal.material.uniforms.opacity.value =
-        age < flight ? 0.72 : 1 - smooth(clamp((hit - 0.35) / 0.65));
-      sparks.visible = age >= flight;
-      if (!sparks.visible) {
-        if (shaft) shaft.visible = crown.visible = false;
-        return;
-      }
-      const spread = smooth(clamp(hit * 2.1));
-      sparks.material.opacity = 1 - smooth(clamp((hit - 0.18) / 0.82));
-      for (let i = 0; i < n; i++) {
-        const f = (i + 0.5) / n,
-          a = TAU * f + 0.17 * tier;
-        const rad = event.r * (0.09 + spread * (0.48 + (0.26 * (i % 3)) / 2));
-        const y =
-          0.16 +
-          (calm ? 0.4 : 0.68 + tier * 0.2) *
-            Math.sin(Math.PI * hit) *
-            (0.5 + (i % 3) * 0.25);
-        const w = (0.075 + 0.018 * tier) * (1 - 0.4 * hit);
-        const len = w * (2.2 + (i % 3) * 0.55);
-        putFacet(
-          sparks,
-          i,
-          Math.sin(a) * rad,
-          y,
-          Math.cos(a) * rad,
-          w,
-          len,
-          w,
-          0.53 * Math.cos(a),
-          a,
-          -0.53 * Math.sin(a),
-        );
+      seal.material.uniforms.progress.value = smooth(clamp(t*2.2));
+      seal.material.uniforms.opacity.value = brightness*fade;
+      impact.scale.setScalar(event.r*(.56+.45*t));
+      impact.material.opacity = brightness * .83 * fade;
+      wand.scale.setScalar(.62+.16*tier);
+      wand.material.opacity = brightness * Math.max(0,1-age/.20);
+      const spread = smooth(clamp(t*1.9));
+      sparks.material.opacity = brightness*fade;
+      for (let i=0; i<sparks.count; i++) {
+        const a=phase+i*TAU/sparks.count, dist=event.r*(.06+spread*(.38+.12*(i%4)));
+        const y=.12+Math.sin(Math.PI*t)*(.28+.10*tier)*(calm ? .45 : 1);
+        const w=.036+.008*tier;
+        putFacet(sparks,i,Math.cos(a)*dist,y,Math.sin(a)*dist,w,w*(2.5+i%3),w,
+          .90*Math.cos(a),a,-.90*Math.sin(a));
       }
       sparks.instanceMatrix.needsUpdate = true;
-      if (shaft) {
-        shaft.visible = crown.visible = true;
-        const height =
-          (calm ? 2.75 : 4.45) *
-          (0.25 + 0.75 * Math.sin(Math.PI * Math.min(1, hit * 1.5)));
-        shaft.position.y = height * 0.5;
-        shaft.scale.set(
-          0.65 * (1 - hit) + 0.08,
-          height,
-          0.65 * (1 - hit) + 0.08,
-        );
-        shaft.material.opacity = (calm ? 0.32 : 0.52) * (1 - hit);
-        crown.position.y = 0.15 + 1.45 * spread;
-        crown.scale.setScalar(event.r * (0.18 + 0.44 * spread));
-        crown.material.opacity = 0.83 * (1 - hit);
-      }
     },
   };
 }

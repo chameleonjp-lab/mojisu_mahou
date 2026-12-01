@@ -91,6 +91,7 @@ export function nextWave(g) {
     spawnAt: 0,
     enemies: [],
     phase: "fight",
+    chantRate: 2,
     invuln: 0,
     events: [],
     player: { x: 0, z: 0 },
@@ -314,16 +315,22 @@ function cast(g) {
 export function tick(g, dx = 0, dz = 0) {
   if (g.phase !== "fight") return;
   g.time += 10;
-  const norm = Math.max(1, Math.hypot(dx, dz));
+  const inputLength = Math.hypot(dx, dz);
+  if (inputLength <= 0.05) dx = dz = 0;
+  const { x, z } = g.player;
+  const norm = Math.max(1, inputLength);
   g.heading.x = dx / norm;
   g.heading.z = dz / norm;
   advance(g.player, g.heading.x * 0.04, g.heading.z * 0.04);
+  // Use actual displacement so pushing straight into the rim counts as still.
+  const moved = Math.abs(g.player.x - x) + Math.abs(g.player.z - z) > 0.000001;
+  g.chantRate = moved ? 1 : 2;
   spawn(g);
   for (const e of g.enemies) {
     if (e.type === "P" || !e.warnings.length)
       approach(e, g.player, types[e.type][5] * 0.01);
   }
-  g.charge = Math.min(g.book.interval, g.charge + 10);
+  g.charge = Math.min(g.book.interval, g.charge + 10 * g.chantRate);
   if (g.charge === g.book.interval && g.enemies.length) cast(g);
   for (const e of g.enemies) resolveAttacks(g, e);
   for (const e of g.enemies) {
@@ -353,3 +360,5 @@ export function tick(g, dx = 0, dz = 0) {
     } else g.phase = "between";
   }
 }
+
+export { tick as stepBattle };

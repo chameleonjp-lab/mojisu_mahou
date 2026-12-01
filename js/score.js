@@ -334,15 +334,19 @@ export function createScore({
   function cast(length, when) {
     const note = (shape, hz, delay, duration, volume, end) =>
       tone(effects, shape, hz, when + delay, duration, volume, end);
+    // Keep the lightning crack local and brief; longer incantations add a
+    // lower thunder tail without delaying enemy warnings or the hit itself.
+    noise(effects, when, .055 + length*.0006, 3800, 1050, .13);
     if (length <= 12) {
       note("harp", 590, 0, .095, .14, 920);
       note("glass", 1175, .09, .18, .11);
-      noise(effects, when + .09, .075, 2700, 1400, .11);
+      note("sine", 175, .03, .14, .09, 73);
     } else if (length <= 24) {
       noise(effects, when, .23, 610, 3280, .23);
       note("flute", 320, 0, .21, .13, 790);
       note("glass", 790, .14, .27, .13);
       note("glass", 1175, .19, .25, .08);
+      note("sine", 152, .05, .23, .11, 62);
     } else if (length <= 40) {
       note("cello", 165, 0, .23, .14, 490);
       noise(effects, when + .10, .32, 1850, 510, .27);
@@ -415,9 +419,18 @@ export function createScore({
     if (!audible()) return;
     const when = ctx.currentTime + .003;
     if (kind === "tap") tone(effects, "harp", 610, when, .065, .07);
-    if (kind === "seal" || kind === "wave") {
-      const notes = kind === "seal" ? [392, 523, 659, 784] : [523, 659, 784];
-      notes.forEach((hz, i) => tone(effects, "glass", hz, when + i * .085, .31, .10));
+    if (kind === "seal") {
+      [392, 523, 659, 784].forEach((hz, i) => tone(effects, "glass", hz, when + i * .085, .31, .10));
+    }
+    if (kind === "wave") {
+      // Make room for the cadence even after a large simultaneous hit.
+      if (effects.size > 22) stop(effects);
+      for (const [beat, hz, length] of [[0,392,.15],[.17,523,.15],[.34,659,.19],[.56,784,.62]]) {
+        tone(effects, "horn", hz, when + beat, length, .17);
+        tone(effects, "horn", hz / 2, when + beat, length, .095);
+      }
+      tone(effects, "bronze", 523, when + .56, .84, .12);
+      tone(effects, "glass", 1047, when + .58, .70, .08);
     }
   }
   return {
