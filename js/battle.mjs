@@ -49,8 +49,10 @@ export function castInterval(g) {
   return g.casts === 0 ? g.book.firstInterval : g.book.interval;
 }
 export function lightningTier(length) {
-  return length <= 12 ? 0 : length <= 24 ? 1 : length <= 40 ? 2 : 3;
+  return Math.max(0, Math.min(5, Math.ceil(length / 10) - 1));
 }
+const boltCounts = [2, 4, 6, 9, 12, 16];
+export const lightningBoltCount = length => boltCounts[lightningTier(length)];
 export const waves = [
   "PPP",
   "PFPF",

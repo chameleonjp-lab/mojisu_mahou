@@ -1,7 +1,7 @@
 import {
   adventure,
   castInterval,
-  lightningTier,
+  lightningBoltCount,
   nextWave,
   phrases,
   verseParts,
@@ -148,14 +148,14 @@ function fightMusic() {
   score.scene(game.wave === 10 ? "final" : game.wave === 5 ? "boss" : "battle");
 }
 let menuStage = null, stageModule = null;
-function showStage(mode) {
+function showStage(mode, outcome) {
   const host = $("menu-stage");
   if (!host) return;
   stageModule ??= import("./menu-stage.js");
   stageModule.then(({createMenuStage}) => {
     if (!host.isConnected || screen !== mode) return;
     menuStage ??= createMenuStage();
-    menuStage.mount(host, mode, settings);
+    menuStage.mount(host, mode, settings, outcome);
     menuStage.freeze(tutorial.active);
   }).catch(() => { stageModule = null; });
 }
@@ -343,7 +343,7 @@ function edit(movedTo = null) {
     (sequence ? '<ol class="lines">' + sequence + '</ol>' : '<p class="blank-verse">' + t.chantHint + '</p>') +
     stats(b) + (b ? '<div class="preview"><div class="scale" aria-hidden="true"><i class="scale-person"></i>' +
       '<i class="impact-disc" style="--d:' + (b.radius * 24) + 'px"></i></div><div><strong>' +
-      t["bolt" + (lightningTier(length) + 1)] + '</strong><small>' + t.area + ' · ' + length + ' m²</small></div></div>' : '') +
+      t.bolts.replace("{n}", lightningBoltCount(length)) + '</strong><small>' + t.area + ' · ' + length + ' m²</small></div></div>' : '') +
     '</section></article></div><div class="weave-dock"><div class="dock-stats" aria-live="polite">' +
     summary.map(([label, value]) => '<span><small>' + label + '</small><b>' + value + '</b></span>').join("") +
     '</div>' + btn("confirm", t.accept, "primary", b ? "" : "disabled") + '</div></div></section>';
@@ -736,16 +736,15 @@ function result() {
   const total = contact + attack;
   const contactPercent = total ? Math.round(contact * 100 / total) : 0;
   const resultTitle = game.phase === "won" ? t.win : game.phase === "lost" ? t.fallen : t.retreated;
-  const tip = lightningTier(game.book.length) >= 2 && game.phase === "lost" ? t.tipLong :
+  const tip = game.book.length >= 25 && game.phase === "lost" ? t.tipLong :
     contact > attack ? t.tipContact : t.tipFloor;
   const rows = entries => '<dl class="result-rows">' + entries.map(([k,v]) =>
     '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join("") + '</dl>';
   page(
     "result", t.title,
-    '<div class="panel result-panel"><header><div class="result-summary"><p class="wave-no">' + wave + '</p>' +
+    '<div class="panel result-panel"><header><div class="result-hero"><div class="result-summary"><p class="wave-no">' + wave + '</p>' +
       '<h2>' + points + ' <small>pt</small></h2><p class="result-honor">' + esc(honor) + '</p>' +
-      '<p>#文字数魔法</p><a href="' + canonical + '" target="_blank" rel="noopener noreferrer">' + canonical +
-      '</a></div><p class="outcome">' + resultTitle + '</p><div class="actions">' +
+      '<p class="outcome">' + resultTitle + '</p></div><div id="menu-stage" class="result-stage" aria-hidden="true"></div></div><div class="actions">' +
       btn("retry", t.retry, "primary") + btn("choose", t.choose) + btn("share", t.share, "x-share") + btn("home", t.home) + rankingLink() +
       '</div></header><section><h3>' + t.score + '</h3>' +
       rows([[t.kills, game.points.kills], [t.wavePoints, game.points.waves], [t.clearPoints, game.points.clear],
@@ -759,6 +758,7 @@ function result() {
         '<p>' + verse(id) + '</p>').join('') + '</div><p class="result-tip">' + tip + '</p></section><section class="result-ranking"><h3>' +
       t.rank + ' · 30</h3><div id="receipt" role="status"></div><div id="top"></div></section></div>',
   );
+  showStage("result", game.phase);
   updateReceipt();
   void showRanking($("top"));
 }

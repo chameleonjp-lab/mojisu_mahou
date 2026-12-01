@@ -263,7 +263,10 @@ const mime = {
     assert(honor.length > 0);
     const summary = ["文字数魔法", "WAVE 2/10", points, honor, "#文字数魔法", gameUrl];
     assert.equal(await page.locator(".pagehead h2").innerText(), summary[0]);
-    assert.deepEqual(await page.locator(".result-summary > *").allTextContents(), summary.slice(1));
+    assert.deepEqual(await page.locator(".result-summary > :not(.outcome)").allTextContents(), summary.slice(1,4));
+    assert(!(await page.locator(".result-panel").innerText()).includes("#文字数魔法"));
+    assert.equal(await page.locator('.result-panel a[href="' + gameUrl + '"]').count(), 0);
+    await page.locator(".result-stage canvas").waitFor();
     await checkShare(summary);
     const beforeRetry = await page.locator(".result-chant").innerText();
     await act("retry");
@@ -463,7 +466,10 @@ const mime = {
       const saved = JSON.parse(localStorage.getItem("mojisu-settings-v1"));
       localStorage.setItem("mojisu-settings-v1", JSON.stringify({...saved, best:3000, calm:true}));
     });
+    // Storage changes can reach another tab after the writing tab returns.
+    await oldTab.waitForFunction(() => JSON.parse(localStorage.getItem("mojisu-settings-v1")).best === 3000);
     await oldTab.locator("#name").fill("星");
+    await otherTab.waitForFunction(() => JSON.parse(localStorage.getItem("mojisu-settings-v1")).name === "星");
     const saved = await otherTab.evaluate(() => JSON.parse(localStorage.getItem("mojisu-settings-v1")));
     assert.equal(saved.best, 3000);
     assert.equal(saved.calm, true);

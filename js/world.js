@@ -124,6 +124,12 @@ export function createMageProtection(player) {
     for (const material of translucent.values()) material.opacity = opacity;
   };
 }
+export function roofImpactPixels(length, seconds) {
+  if (length < 25 || seconds >= .24) return 0;
+  const level = Math.min(4, 1 + Math.floor((length - 25) / 10));
+  const t = seconds / .24;
+  return level * .85 * (1 - t) ** 2 * Math.cos(t * Math.PI * 3);
+}
 export function makeWorld(canvas) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -138,18 +144,20 @@ export function makeWorld(canvas) {
   const sun = new T.DirectionalLight(0xffddb1, 2.3);
   sun.position.set(-8, 12, 7);
   scene.add(sun);
-  scene.add(tiledRoof());
+  const roof = new T.Group();
+  scene.add(roof);
+  roof.add(tiledRoof());
   addSkyline(scene);
-  part(scene, cone(9, 8.7, 3, 64), 0x475270, 0, -1.52, 0);
+  part(roof, cone(9, 8.7, 3, 64), 0x475270, 0, -1.52, 0);
   // Keep the parapet low enough to see approaching enemies.
   for (let i = 0; i < 16; i++) {
     const a = (i * Math.PI) / 8,
       x = 9.12 * Math.sin(a),
       z = 9.12 * Math.cos(a);
-    part(scene, cone(0.19, 0.31, 0.95, 6), 0x5e697d, x, 0.3, z);
-    part(scene, cone(0.25, 0.22, 0.12, 6), 0xe9c595, x, 0.8, z);
+    part(roof, cone(0.19, 0.31, 0.95, 6), 0x5e697d, x, 0.3, z);
+    part(roof, cone(0.25, 0.22, 0.12, 6), 0xe9c595, x, 0.8, z);
     part(
-      scene,
+      roof,
       geo("lamp", () => new T.OctahedronGeometry(0.23)),
       0xffdc90,
       x,
@@ -158,7 +166,7 @@ export function makeWorld(canvas) {
     );
     const b = a + Math.PI / 16,
       rail = part(
-        scene,
+        roof,
         cube,
         0x796c85,
         9.13 * Math.sin(b),
@@ -198,7 +206,7 @@ export function makeWorld(canvas) {
   const effects = createEffects(scene);
   const projected = new T.Vector3(), muzzle = new T.Vector3();
   const gem = player.getObjectByName("spell-origin");
-  let playerCast = 0, playerHurt = 0;
+  let playerCast = 0, playerHurt = 0, impactAge = Infinity;
   // Project into CSS pixels so labels follow the same camera at every pixel ratio.
   function project(x, y, z) {
     projected.set(x, y, z).project(camera);
@@ -218,6 +226,8 @@ export function makeWorld(canvas) {
   let lastW = 0,
     lastH = 0,
     lastRatio = 0;
+  // The reference portrait spans 13.6 floor units (the rim radius is 9.12).
+  const portraitHalfWidth = 6.8;
   camera.position.set(0, 11, 16);
   camera.lookAt(0, .25, -1.35);
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -229,7 +239,7 @@ export function makeWorld(canvas) {
     if (!w || !h) return;
     if (w !== lastW || h !== lastH) {
       const aspect = w / h;
-      const halfWidth = Math.max(10.4, 7.5 * aspect);
+      const halfWidth = Math.max(portraitHalfWidth, 7.5 * aspect);
       camera.left = -halfWidth;
       camera.right = halfWidth;
       camera.top = halfWidth / aspect;
@@ -243,7 +253,14 @@ export function makeWorld(canvas) {
       lastH = h;
       lastRatio = ratio;
     }
+    // Pan the cropped view just far enough to keep the mage on screen.
+    // Translation preserves the camera angle and the scale of every object.
+    const panX = Math.sign(g.player.x) * Math.max(0, Math.abs(g.player.x) - (camera.right - 2));
+    const follow = Math.min(1, Math.max(0, (10.4 - camera.right) / (10.4 - portraitHalfWidth)));
+    camera.position.set(panX * follow, 11, 16 + .74 * g.player.z * follow);
     const castEvent = g.events.find(ev => ev.kind === "cast");
+    impactAge = calm ? Infinity : castEvent ? 0 : impactAge + dt;
+    roof.position.x = roofImpactPixels(g.book.length, impactAge) * (2 * camera.right / w);
     gate.root.visible = Boolean(g.gate && g.phase === "fight");
     if (gate.root.visible) {
       const { x, z, opensAt } = g.gate;
@@ -315,6 +332,8 @@ export function makeWorld(canvas) {
     actors.clear();
     effects.reset();
     gate.root.visible = false;
+    impactAge = Infinity;
+    roof.position.x = 0;
     showProtection(0, false);
     player.rotation.y = 0;
     playerHurt = playerCast = 0;

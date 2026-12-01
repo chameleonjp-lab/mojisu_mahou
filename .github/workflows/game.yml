@@ -23,6 +23,10 @@ jobs:
     name: Browser (${{ matrix.engine }})
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    container:
+      # Match playwright-core in package-lock.json. The image includes both engines and their OS libraries.
+      image: mcr.microsoft.com/playwright:v1.57.0-noble@sha256:3bed4b1a12f2338642f3d8cba28e291deef3c66bd4a964bbeb3e57bbff511dbd
+      options: --ipc=host
     strategy:
       fail-fast: false
       matrix:
@@ -34,15 +38,6 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - uses: actions/cache@v4
-        id: browser-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-24.04-${{ matrix.engine }}-${{ hashFiles('package-lock.json') }}
-      - if: steps.browser-cache.outputs.cache-hit != 'true'
-        run: npx --no-install playwright-core install --with-deps ${{ matrix.engine }} ${{ matrix.engine == 'chromium' && '--only-shell' || '' }}
-      - if: steps.browser-cache.outputs.cache-hit == 'true'
-        run: npx --no-install playwright-core install-deps ${{ matrix.engine }}
       - run: npm run test:browser -- ${{ matrix.engine }}
       - if: matrix.engine == 'chromium'
         run: node tests/online.cjs

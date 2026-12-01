@@ -18,10 +18,12 @@ module.exports = async function checkBattleView(page, base) {
       battle.nextWave(g);
       const paint = () => {
         world.render(g, 1/60, [0,0], true, true);
-        return [world.project(-6,0,4), world.project(6,0,-4), world.project(0,3,0)];
+        return [world.project(0,0,0), world.project(9.12,0,0), world.project(0,3,4),
+          world.project(g.player.x,2,g.player.z)];
       };
       const samples = [paint()];
       g.player = {x:8, z:2};
+      samples.push(paint());
       g.gate.x = -8;
       g.events.push({kind:"cast", x:-8,z:0,r:2,from:{...g.player},length:4});
       samples.push(paint());
@@ -76,9 +78,19 @@ module.exports = async function checkBattleView(page, base) {
   let previous;
   for (const size of [{ width:402, height:700 }, { width:874, height:402 }, {width:820,height:1180}, {width:1280,height:800}]) {
     await page.setViewportSize(size);
-    const [before, cast, boss] = await page.evaluate(() => window.checkFraming());
-    assert.deepEqual(cast, before, "walking and casting must keep the camera fixed");
-    assert.deepEqual(boss, before, "switching from a gate to a boss must keep the camera fixed");
+    const [before, moved, cast, boss] = await page.evaluate(() => window.checkFraming());
+    assert.deepEqual(cast, moved, "casting must not reframe the camera");
+    const span = sample => sample.slice(1,3).flatMap(p => [
+      Math.round((p.x-sample[0].x)*100), Math.round((p.y-sample[0].y)*100)]);
+    for (const sample of [moved, boss]) {
+      assert.deepEqual(span(sample), span(before), "walking and bosses must preserve scale and angle");
+      const mage = sample[3];
+      assert(mage.x > 12 && mage.x < size.width-12 && mage.y > 0 && mage.y < size.height);
+    }
+    if (size.width === 402) {
+      // In the 706px reference the roof centre and right lamp are 474px apart.
+      assert(Math.abs((before[1].x-before[0].x)/size.width - 474/706) < .003);
+    }
     if (previous) assert.notDeepEqual(before, previous, "a viewport resize must reframe the arena");
     previous = before;
     const gate = await page.evaluate(() => window.viewWave(1));
