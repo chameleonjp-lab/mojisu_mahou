@@ -5,6 +5,7 @@ import {
   adventure,
   nextWave,
   tick,
+  stepBattle,
   touches,
   waves,
   types,
@@ -337,4 +338,28 @@ test("a new formation waits when existing marks leave no exit, then retries its 
     g.events.find((ev) => ev.kind === "strike"),
     { kind: "strike", ...footprint },
   );
+});
+
+test("standing advances two complete simulation steps, moving advances one", () => {
+  const g = adventure(spell([0])), reference = adventure(spell([0]));
+  nextWave(g); nextWave(reference);
+  for (let real = 0; real < 1000; real += 10) {
+    stepBattle(g, .01, 0);
+    tick(reference); tick(reference);
+  }
+  assert.equal(g.time, 2000);
+  assert.equal(g.timeScale, 2);
+  assert.equal(g.casts, 1);
+  assert.deepEqual(g.events, reference.events);
+  assert.deepEqual(g.enemies, reference.enemies);
+  stepBattle(g, 1, 0);
+  assert.equal(g.time, 2010);
+  assert.equal(g.timeScale, 1);
+  g.player.x = 8.7;
+  stepBattle(g, 1, 0);
+  assert.equal(g.time, 2030);
+  assert.equal(g.timeScale, 2);
+  stepBattle(g, -1, 0);
+  assert.equal(g.time, 2040);
+  assert.equal(g.timeScale, 1);
 });

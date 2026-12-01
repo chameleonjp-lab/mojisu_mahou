@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Box3, Vector3 } from "../vendor/three.module.min.js";
-import { mage, monster } from "../js/figures.js";
+import { mage, monster, animateFigure } from "../js/figures.js";
 import { danceFigure, DANCE_TITLES, DANCE_LOOP_SECONDS } from "../js/dance.js";
 import { chantAt } from "../js/battle-labels.js";
 import { spell } from "../js/battle.mjs";
@@ -33,4 +33,15 @@ test("seven solid figures, ten distinct poses, and a continuous return to the op
   const tail = tip.getWorldPosition(new Vector3());
   assert.equal(danceFigure(hero, 0), 0);
   assert(tail.distanceTo(tip.getWorldPosition(probe)) < .001);
+});
+
+test("each face is attached to the head and a hit takes priority over a cast", () => {
+  const hero = mage();
+  const poses = [[{}, "idle"], [{movement:1},"travel"], [{cast:.9},"cast"], [{cast:1,hurt:.8},"hurt"]];
+  const faces = ["idle","travel","cast","hurt"];
+  for (const [state, expected] of poses) {
+    animateFigure(hero,state);
+    const visible = faces.filter(key => hero.userData.joints.head.getObjectByName("face-"+key).visible);
+    assert.deepEqual(visible,[expected]);
+  }
 });

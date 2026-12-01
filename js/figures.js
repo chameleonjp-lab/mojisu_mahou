@@ -177,20 +177,49 @@ function face(b) {
   for (const k of sides) {
     b.oval(skin,[k*0.33,1.999,-0.002],[0.066,0.097,0.06],[0,0,-k*0.19]);
     b.oval(0xd48a77,[k*0.36,1.994,0.018],[0.027,0.05,0.036]);
-    // Almond-shaped sockets follow the skull. Only the upper lid carries dark liner.
-    sweep(b,0xffecdc,[[k*0.047,2.037,0.312,0.011,0.013],[k*0.094,2.039,0.31,0.044,0.017],[k*0.149,2.041,0.29,0.057,0.025],[k*0.198,2.054,0.263,0.043,0.022],[k*0.235,2.069,0.231,0.006,0.01]],{axis:[0,1,0],count:12});
-    const pupil=[0,k*0.44,-k*0.05];
-    b.oval(0x815043,[k*0.14,2.043,0.304],[0.055,0.061,0.019],pupil);
-    b.oval(0xbe7e48,[k*0.139,2.033,0.319],[0.042,0.044,0.012],pupil);
-    b.oval(0x3c3043,[k*0.139,2.050,0.324],[0.027,0.041,0.013],pupil);
-    b.oval(0xfff2d6,[k*0.14-0.016,2.073,0.337],[0.013,0.012,0.006],pupil);
-    b.oval(0xffca7e,[k*0.14+0.021,2.012,0.322],[0.009,0.007,0.004],pupil);
-    sweep(b,ink,[[k*0.044,2.041,0.316,0.004],[k*0.089,2.084,0.318,0.009],[k*0.143,2.103,0.305,0.014],[k*0.199,2.092,0.272,0.016],[k*0.248,2.084,0.232,0.004]],{axis:[0,1,0]});
-    sweep(b,0x906a67,[[k*0.073,2.159,0.287,0.009],[k*0.153,2.171,0.278,0.014],[k*0.204,2.158,0.252,0.004]],{axis:[0,1,0]});
     b.oval(0xedaa92,[k*0.226,1.956,0.233],[0.042,0.018,0.012],[0,k*0.56,0]);
   }
   sweep(b,skin,[[0,2.052,0.287,0.035,0.026],[0,1.984,0.312,0.041,0.036],[0,1.958,0.329,0.042,0.029],[0,1.947,0.304,0.022,0.014]]);
-  sweep(b,0xae6867,[[-0.050,1.883,0.277,0.005],[0,1.878,0.289,0.009],[0.047,1.886,0.277,0.004]],{axis:[0,1,0]});
+  for (const expression of ["travel", "idle", "cast", "hurt"]) {
+    const features = joint(b.node, "face-" + expression);
+    features.node.visible = expression === "travel";
+    sculptExpression(features, expression);
+    features.finish();
+  }
+}
+function sculptExpression(b, expression) {
+  const resting = expression === "idle", hurt = expression === "hurt", casting = expression === "cast";
+  for (const k of sides) {
+    if (resting || hurt) {
+      // Curved relaxed lids for meditation, angular compressed lids for pain.
+      const mid = hurt ? 2.075 : 2.027;
+      sweep(b,ink,[[k*.045,2.048,.318,.005],[k*.118,mid,.325,.015],
+        [k*.176,mid-.004,.303,.013],[k*.236,2.062,.247,.005]],{axis:[0,1,0]});
+    } else {
+      sweep(b,0xffecdc,[[k*0.047,2.037,0.312,0.011,0.013],[k*0.094,2.039,0.31,0.044,0.017],[k*0.149,2.041,0.29,0.057,0.025],[k*0.198,2.054,0.263,0.043,0.022],[k*0.235,2.069,0.231,0.006,0.01]],{axis:[0,1,0],count:12});
+      const pupil=[0,k*0.44,-k*0.05];
+      b.oval(0x815043,[k*0.14,2.043,0.304],[0.055,0.061,0.019],pupil);
+      b.oval(0xbe7e48,[k*0.139,2.033,0.319],[0.042,0.044,0.012],pupil);
+      b.oval(0x3c3043,[k*0.139,2.050,0.324],[0.027,0.041,0.013],pupil);
+      b.oval(0xfff2d6,[k*0.14-0.016,2.073,0.337],[0.013,0.012,0.006],pupil);
+      b.oval(0xffca7e,[k*0.14+0.021,2.012,0.322],[0.009,0.007,0.004],pupil);
+      sweep(b,ink,[[k*0.044,2.041,0.316,0.004],[k*0.089,2.084,0.318,0.009],[k*0.143,2.103,0.305,0.014],[k*0.199,2.092,0.272,0.016],[k*0.248,2.084,0.232,0.004]],{axis:[0,1,0]});
+    }
+    const inner = hurt ? 2.19 : casting ? 2.11 : 2.153;
+    const outer = casting ? 2.194 : hurt ? 2.13 : 2.157;
+    sweep(b,0x835653,[[k*.06,inner,.302,.009],[k*.15,(inner+outer)/2+.015,.288,.017],
+      [k*.218,outer,.25,.005]],{axis:[0,1,0]});
+  }
+  if (casting || hurt) {
+    const width = hurt ? .074 : .049;
+    b.oval(0x743e4e,[0,1.875,.283],[width, hurt ? .031 : .055,.016]);
+    b.oval(hurt ? 0xffe0c8 : 0xd78180,[0,hurt ? 1.886 : 1.85,.296],[width*.78,.012,.007]);
+  } else if (resting) {
+    sweep(b,0xaa5c61,[[-.070,1.895,.273,.005],[-.036,1.879,.286,.008],
+      [0,1.875,.294,.01],[.036,1.879,.286,.008],[.070,1.895,.273,.005]],{axis:[0,1,0]});
+  } else {
+    sweep(b,0xae6867,[[-0.050,1.883,0.277,0.005],[0,1.878,0.289,0.009],[0.047,1.886,0.277,0.004]],{axis:[0,1,0]});
+  }
 }
 function grimoire(b, p) {
   const [x,y,z] = p;
@@ -646,6 +675,11 @@ export function animateFigure(model,{time=0,movement=0,warning=0,cast=0,hurt=0,c
     }
   }
   if(type==='mage'){
+    const expression = hurt > .06 ? "hurt" : cast > .06 ? "cast" : move ? "travel" : "idle";
+    for (const face of ["travel", "idle", "cast", "hurt"])
+      joints["face-" + face].visible = face === expression;
+    joints.head.rotation.x = hurt * -.22 + cast * -.12 + (move ? 0 : .055);
+    joints.head.rotation.z = hurt * .16;
     const step=move*Math.sin(t*12.6);
     legs.forEach((leg,i)=>leg.rotation.x=(i?-1:1)*step*0.55);
     joints.scarf.rotation.x=0.06+wave*0.075+move*0.21;

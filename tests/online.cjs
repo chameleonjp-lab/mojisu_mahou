@@ -28,11 +28,9 @@ const assert = require("node:assert/strict");
     const calls = [],
       catalog = [{ game_slug: "mojisu_mahou" }];
     let lost = true,
-      contractAvailable = true,
       catalogAvailable = true;
     let catalogGate, scoreGate;
-    const books = new Map(),
-      scoresByName = new Map();
+    const scoresByName = new Map();
     async function mock(route) {
       const u = new URL(route.request().url()),
         data =
@@ -54,14 +52,6 @@ const assert = require("node:assert/strict");
         await catalogGate;
         if (!catalogAvailable) return route.abort();
         reply = catalog;
-      } else if (op === "mojisu-contract") {
-        if (!contractAvailable)
-          return route.fulfill({
-            status: 503,
-            headers: { "access-control-allow-origin": "*" },
-          });
-        if (!books.has(data.key)) books.set(data.key, data);
-        reply = books.get(data.key);
       } else if (op === "lab_record_play_start_v1") reply = true;
       else if (op === "start_game_play_v1")
         reply = { accepted: true, play_id: data.p_start_id };
@@ -114,7 +104,7 @@ const assert = require("node:assert/strict");
     const scores = calls.filter((c) => c.op === "submit_score_idempotent_v1");
     assert.equal(scores.length, 2);
     assert.deepEqual(scores[0].data, scores[1].data);
-    assert.equal(calls.filter((c) => c.op === "mojisu-contract").length, 1);
+    assert.equal(calls.filter((c) => c.op === "mojisu-contract").length, 0);
     assert.equal(
       new Set(
         calls
@@ -153,58 +143,25 @@ const assert = require("node:assert/strict");
     await page.locator("#ranklist").getByText("星", { exact: true }).waitFor();
     await act("home");
 
-    // A failed seal reserves the original book. Importing another one must
-    // cause no write, even if the catalog later returns a standalone game.
-    contractAvailable = false;
-    await act("edit");
+    // A signed previous selection remains editable while the catalog is offline.
+    await act("settings");
+    await page.locator("#import").setInputFiles({
+      name:"book.json", mimeType:"application/json", buffer:Buffer.from(backup),
+    });
+    await page.locator(".skip-guide").click();
+    await act("phrase:0");
     await act("phrase:4");
     await act("confirm");
     await act("seal");
-    await page.getByText("魔法書を保存・読込できませんでした").waitFor();
-    const beforeImport = calls.filter(
-      ({ op }) => op === "mojisu-contract",
-    ).length;
-    contractAvailable = true;
-    for (const active of [true, false]) {
-      catalog.length = 0;
-      if (active) catalog.push({ game_slug: "mojisu_mahou" });
-      await page.reload();
-      await act("settings");
-      await page.locator("#import").setInputFiles({
-        name: "book.json",
-        mimeType: "application/json",
-        buffer: Buffer.from(backup),
-      });
-      await page
-        .getByText(
-          "この端末には確定済み、または保存待ちの別の魔法書があります。",
-        )
-        .waitFor();
-      const state = await page.evaluate(async () => {
-        const c = await import("./js/contract.js");
-        return [await c.readContract(), (await c.pendingContract()).ids];
-      });
-      assert.deepEqual(state, [null, [4]]);
-    }
-    assert.equal(
-      calls.filter(({ op }) => op === "mojisu-contract").length,
-      beforeImport,
-    );
-    catalog.push({ game_slug: "mojisu_mahou" });
-    await page.reload();
-    await act("edit");
-    await act("seal");
     await page.locator('.seal [data-do="start"]:enabled').waitFor();
-    assert.equal(
-      await page.evaluate(() => localStorage.getItem("mojisu-last-active")),
-      "true",
-    );
+    assert.equal(await page.evaluate(() => localStorage.getItem("mojisu-last-active")), "true");
 
-    // First play after an online contract, now offline. Reconnect on the same
-    // result screen and hold the score receipt behind the initial ranking read.
     catalogAvailable = false;
     await page.reload();
     await page.locator("#name").fill("月");
+    await act("choose");
+    await act("confirm");
+    await act("seal");
     await act("start");
     await page.locator("#health").filter({ hasText: "残敵 5" }).waitFor();
     await page.locator("#pause").click();
@@ -261,7 +218,7 @@ const assert = require("node:assert/strict");
       1,
     );
     console.log(
-      "Contract conflict, offline first play, score retry, and live ranking checks passed (mock).",
+      "Editable travel copy, offline first play, score retry, and live ranking checks passed (mock).",
     );
   } finally {
     await b.close();

@@ -69,10 +69,30 @@ const mime = {
         .click();
     await page.goto(base);
     await page.locator(".home-stage canvas").waitFor();
-    await act("edit");
+    const read = async (step) => {
+      const dialog = page.locator('.tutorial[open][data-step="' + step + '"]');
+      await dialog.waitFor();
+      const ring = await dialog.locator(".guide-ring").boundingBox();
+      const card = await dialog.locator(".guide-page").boundingBox();
+      assert(ring.width > 12 && ring.height > 12);
+      assert(card.y + card.height <= ring.y || ring.y + ring.height <= card.y ||
+        card.x + card.width <= ring.x || ring.x + ring.width <= card.x, "guide covers " + step);
+      await dialog.locator(".read-guide").click();
+    };
+    await act("choose");
+    await read("choose");
     await page.locator(".book-stage canvas").waitFor();
     await page.evaluate(() => document.fonts.ready);
     assert(await page.evaluate(() => document.fonts.check('700 18px "Grimoire Mincho"','火')));
+    await page.evaluate(() => {
+      const shelf = document.querySelector(".shelf");
+      window.flames = [];
+      new MutationObserver(changes => {
+        for (const change of changes) for (const node of change.addedNodes)
+          if (node.classList?.contains("rune-fire")) window.flames.push(
+            getComputedStyle(node.firstElementChild).animationName);
+      }).observe(shelf, {subtree:true, childList:true});
+    });
     for (const i of [3, 4, 9, 10, 11]) await act("phrase:" + i);
     const tooLong = page.locator('.shelf [data-do="phrase:6"]');
     assert(await tooLong.isDisabled());
@@ -89,6 +109,7 @@ const mime = {
     await act("up:1");
     await act("down:0");
     await act("confirm");
+    await read("confirm");
     await act("edit");
     await act("confirm");
     // Capture the first rendered state, before Playwright waits for animations.
@@ -117,13 +138,26 @@ const mime = {
     const transfer = await page.evaluate(async () =>
       JSON.stringify(await (await import("./js/contract.js")).readContract()),
     );
+    assert((await page.evaluate(() => window.flames)).includes("ink-flame"));
+    assert((await page.evaluate(() => window.flames)).includes("ink-unflame"));
     await page.reload();
+    await act("choose");
+    assert.equal(await page.locator(".lines li").count(), 3);
+    for (const i of [2,3,4,0]) await act("phrase:" + i);
+    await act("confirm");
+    await act("seal");
     await act("start");
-    await page.waitForFunction(
-      () =>
-        Number(document.querySelector("#remaining").textContent.split(" ")[0]) <
-          13 && document.querySelector("#remaining").textContent,
-    );
+    await page.locator('.tutorial[open][data-step="timer"]').waitFor();
+    const atStart = await page.locator("#remaining").innerText();
+    assert.equal(atStart, "2.0 s");
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator("#remaining").innerText(), atStart);
+    await read("timer"); await read("feet"); await read("move");
+    await page.locator('.tutorial[open][data-step="danger"]').waitFor();
+    const before = await page.locator(".hud").innerText();
+    await page.waitForTimeout(400);
+    assert.equal(await page.locator(".hud").innerText(), before);
+    await read("danger"); await read("cast");
     await page.locator("#speech-layer .spell-speech").waitFor();
     const clock = await page.locator("#clock").boundingBox();
     assert(clock.x < 40 && clock.y < 60);
@@ -134,7 +168,12 @@ const mime = {
     await page.mouse.move(bounds.x + 25, bounds.y + 25);
     await page.mouse.down();
     await page.mouse.move(bounds.x + 65, bounds.y + 15);
+    await page.locator("#speed").waitFor({state:"hidden"});
     await page.mouse.up();
+    await page.locator("#speed").waitFor();
+    await page.locator("#wave-clear").waitFor({timeout:60000});
+    await page.locator("#wave").getByText("WAVE 2 / 10", {exact:true}).waitFor();
+
     if (!(await page.locator('[data-do="resume"]').isVisible()))
       await page.locator("#pause").click();
     await act("resume");
@@ -145,6 +184,11 @@ const mime = {
     await act("retire");
     await page.locator("#top").waitFor();
     for (let i = 0; i < 4; i++) {
+      await act("choose");
+      assert.equal(await page.locator("dialog[open]").count(), 0);
+      if (i === 0) await act("phrase:1");
+      await act("confirm");
+      await act("seal");
       await act("start");
       if (!(await page.locator('[data-do="resume"]').isVisible()))
         await page.locator("#pause").click();
@@ -164,6 +208,10 @@ const mime = {
       mimeType: "application/json",
       buffer: Buffer.from(transfer),
     });
+    await tab.locator(".skip-guide").click();
+    assert.equal(await tab.locator(".lines li").count(), 3);
+    await tab.locator('[data-do="confirm"]').click();
+    await tab.locator('[data-do="seal"]').click();
     await tab.locator('.seal [data-do="start"]:enabled').waitFor();
     assert.equal(
       await tab
@@ -176,8 +224,8 @@ const mime = {
       const c = await import("./js/contract.js");
       const record = await c.restore(data);
       const results = await Promise.all([c.seal([0]), c.seal([8])]);
-      if (results.some((v) => v.key !== record.key))
-        throw Error("contract changed");
+      if (results[0].ids[0] !== 0 || results[1].ids[0] !== 8)
+        throw Error("concurrent selections interfered");
       let rejected = false;
       try {
         await c.restore(JSON.stringify({ ...record, ids: [0] }));
@@ -197,7 +245,7 @@ const mime = {
         ),
       ),
     );
-    assert.equal(winners[0], winners[1]);
+    assert.notEqual(winners[0], winners[1]);
     assert.deepEqual(errors, []);
     console.log(
       engine +

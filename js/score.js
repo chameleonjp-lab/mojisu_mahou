@@ -415,9 +415,18 @@ export function createScore({
     if (!audible()) return;
     const when = ctx.currentTime + .003;
     if (kind === "tap") tone(effects, "harp", 610, when, .065, .07);
-    if (kind === "seal" || kind === "wave") {
-      const notes = kind === "seal" ? [392, 523, 659, 784] : [523, 659, 784];
-      notes.forEach((hz, i) => tone(effects, "glass", hz, when + i * .085, .31, .10));
+    if (kind === "seal") {
+      [392, 523, 659, 784].forEach((hz, i) => tone(effects, "glass", hz, when + i * .085, .31, .10));
+    }
+    if (kind === "wave") {
+      // Make room for the cadence even after a large simultaneous hit.
+      stop(effects);
+      for (const [beat, hz, length] of [[0,392,.15],[.17,523,.15],[.34,659,.19],[.56,784,.62]]) {
+        tone(effects, "horn", hz, when + beat, length, .17);
+        tone(effects, "horn", hz / 2, when + beat, length, .095);
+      }
+      tone(effects, "bronze", 523, when + .56, .84, .12);
+      tone(effects, "glass", 1047, when + .58, .70, .08);
     }
   }
   return {

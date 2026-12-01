@@ -2,7 +2,7 @@
   "schema_version": "chameleonjp-ranking-manifest-v1",
   "game_id": "mojisu_mahou",
   "title": "文字数魔法",
-  "description": "詠唱を選び、一生ひとつの魔法で塔の10ウェーブを生き抜く。",
+  "description": "冒険ごとに詠唱を選び、その魔法で塔の10ウェーブを生き抜く。",
   "share_text": "文字数魔法",
   "canonical_url": "https://chameleonjp-lab.github.io/mojisu_mahou/",
   "client_version": "mojisu-v1",

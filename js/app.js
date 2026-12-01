@@ -3,13 +3,14 @@ import {
   nextWave,
   phrases,
   spell,
-  tick,
+  stepBattle,
   waves,
   types,
 } from "./battle.mjs";
 import { createScore } from "./score.js";
 import { createBattleLabels } from "./battle-labels.js";
-import { readContract, pendingContract, seal, restore } from "./contract.js";
+import { readContract, seal, restore } from "./contract.js";
+import { createTutorial } from "./tutorial.js";
 import { strings, detect, locales } from "./i18n.js";
 import { meaning } from "./meanings.js";
 import { beginRun, endRun, connect, rankings, canonical } from "./lab.js";
@@ -45,9 +46,7 @@ let screen = "home",
   run = null,
   world = null,
   viewRequest = 0,
-  notice = "",
-  readFailed = false,
-  pending = null;
+  notice = "";
 let last = 0,
   debt = 0,
   frame = 0,
@@ -122,7 +121,62 @@ function showStage(mode) {
     if (!host.isConnected || screen !== mode) return;
     menuStage ??= createMenuStage();
     menuStage.mount(host, mode, settings);
+    menuStage.freeze(tutorial.active);
   }).catch(() => { stageModule = null; });
+}
+const tutorial = createTutorial(() => {
+  resetInput();
+  menuStage?.freeze(true);
+  if (screen === "battle") cancelAnimationFrame(frame);
+  score.paused(true);
+}, () => {
+  menuStage?.freeze(false);
+  score.paused(false);
+  if (screen !== "battle") return;
+  resetInput();
+  lastFrameEnd = last = 0;
+  if (document.hidden) pause();
+  else if (!guideBattleStart()) frame = requestAnimationFrame(loop);
+});
+function guide(key, target) { return tutorial.show(key, target, lang); }
+function groundTarget(x, z, radius) {
+  const center = world.project(x, .12, z), edge = world.project(x + radius, .12, z);
+  const half = Math.max(24, Math.abs(center.x - edge.x));
+  const bounds = $("world").getBoundingClientRect();
+  return {left:bounds.left+center.x-half, right:bounds.left+center.x+half,
+    top:bounds.top+center.y-half*.65, bottom:bounds.top+center.y+half*.65};
+}
+function guideBattleStart() {
+  return game.wave === 1 && (
+    guide("timer", () => $("clock")) ||
+    guide("feet", () => groundTarget(game.player.x, game.player.z, 1.45)) ||
+    guide("move", () => $("stick"))
+  );
+}
+addEventListener("resize", () => {
+  if (tutorial.active && screen === "battle") {
+    world.render(game, 0, [game.heading.x, game.heading.z], settings.low, settings.calm);
+    battleLabels.render(game, world, 0);
+    tutorial.layout();
+  }
+});
+function burn(button, removing, bounds) {
+  if (settings.calm || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const flame = document.createElement("span");
+  flame.className = "rune-fire" + (removing ? " unwinding" : "");
+  flame.setAttribute("aria-hidden", "true");
+  flame.append(document.createElement("i"));
+  if (button) {
+    button.querySelector(".rune-fire")?.remove();
+    button.append(flame);
+  } else {
+    Object.assign(flame.style, {position:"fixed", inset:"auto", left:bounds.x+"px", top:bounds.y+"px",
+      width:bounds.width+"px", height:bounds.height+"px", zIndex:"5"});
+    document.body.append(flame);
+  }
+  flame.addEventListener("animationend", () => flame.remove(), {once:true});
+  // Also release a detached-row effect if motion preferences change mid-sweep.
+  setTimeout(() => flame.remove(), 800);
 }
 function entering(page) {
   menuStage?.mount(null, null, settings);
@@ -163,12 +217,7 @@ function home() {
     '" value="' +
     esc(settings.name || "") +
     '">' +
-    btn(
-      record ? "start" : "edit",
-      record ? t.go : t.choose,
-      "primary",
-      readFailed ? "disabled" : "",
-    ) +
+    btn("choose", t.choose, "primary") +
     '</div><div class="note" role="status">' +
     esc(notice) +
     '</div></section><nav class="foot">' +
@@ -224,23 +273,19 @@ function phraseChoice(id, length) {
   );
 }
 function edit() {
-  if (record) return book();
-  if (pending) {
-    ids = [...pending.ids];
-    return book("confirm");
-  }
   const b = ids.length ? spell(ids) : null,
     y = screen === "edit" ? scrollY : 0;
   const focusAction = screen === "edit" ? document.activeElement?.dataset.do : null;
   const focusInShelf = Boolean(document.activeElement?.closest(".shelf"));
-  entering("edit");
+  const updating = screen === "edit";
+  if (!updating) entering("edit");
   const sequence = ids.map((id, i) =>
     '<li><b class="order-no">' + (i + 1) + '</b>' + verse(id) +
     btn("up:" + i, "↑", "", i === 0 ? "disabled" : "") +
     btn("down:" + i, "↓", "", i === ids.length - 1 ? "disabled" : "") +
     btn("phrase:" + id, "×") + "</li>").join("");
   const count = ids.length + " / 6";
-  app.innerHTML =
+  const markup =
     '<section class="page scriptorium"><div class="frame">' +
     '<header class="grimoire-head">' + btn("home", "‹ " + t.back) +
     '<div id="menu-stage" class="book-stage" aria-hidden="true"></div><h2>' + t.choose + "</h2></header>" +
@@ -257,12 +302,30 @@ function edit() {
     (b?.length || 0) + ' / 60</small></div>' +
     btn("confirm", t.confirm, "primary", b ? "" : "disabled") +
     "</section></article></div></section>";
+  if (updating) {
+    const fragment = document.createElement("template");
+    fragment.innerHTML = markup;
+    const updated = fragment.content;
+    const currentButtons = app.querySelectorAll(".shelf button");
+    updated.querySelectorAll(".shelf button").forEach((next, i) => {
+      const button = currentButtons[i];
+      button.className = next.className;
+      button.disabled = next.disabled;
+      button.setAttribute("aria-pressed", next.getAttribute("aria-pressed"));
+      const flame = button.querySelector(".rune-fire");
+      button.replaceChildren(...next.childNodes);
+      if (flame) button.append(flame);
+    });
+    for (const selector of [".to-weave", ".bound-leaf"])
+      app.querySelector(selector).replaceWith(updated.querySelector(selector));
+  } else app.innerHTML = markup;
   if (focusAction) {
     const section = app.querySelector(focusInShelf ? ".shelf" : ".bound-leaf");
     section?.querySelector('[data-do="' + CSS.escape(focusAction) + '"]:enabled')?.focus({ preventScroll: true });
   }
-  showStage("edit");
+  if (!updating) showStage("edit");
   window.scrollTo(0, y);
+  if (!updating) guide("choose", () => app.querySelector(".shelf button:enabled"));
 }
 function book(mode = "book") {
   const final = mode === "confirm",
@@ -293,13 +356,14 @@ function book(mode = "book") {
       '</p><div class="actions">' +
       (final
         ? btn("seal", t.confirm, "primary") +
-          btn(pending ? "home" : "edit", t.back)
-        : btn("start", t.go, "primary", mode === "done" ? "disabled" : "")) +
+          btn("edit", t.back)
+        : mode === "done" ? btn("start", t.go, "primary", "disabled") : btn("choose", t.choose, "primary")) +
       '</div><p role="status">' +
       esc(notice) +
       "</p></article>",
-    final && !pending ? "edit" : "home",
+    final ? "edit" : "home",
   );
+  if (final) guide("confirm", () => app.querySelector(".stats"));
   if (mode === "done") {
     const startButton = app.querySelector('[data-do="start"]');
     const backButton = app.querySelector('[data-do="home"]');
@@ -349,10 +413,10 @@ function options() {
       t.backup +
       '</p><div class="actions">' +
       (record
-        ? btn("export", t.export)
-        : '<label class="button">' +
+        ? btn("export", t.export) : "") +
+        '<label class="button">' +
           t.import +
-          '<input type="file" id="import" accept=".json,application/json" style="width:1px;opacity:0"></label>') +
+          '<input type="file" id="import" accept=".json,application/json" style="width:1px;opacity:0"></label>' +
       '</div><p role="status">' +
       esc(notice) +
       "</p></div>",
@@ -427,7 +491,7 @@ function move() {
   ];
 }
 async function start() {
-  if (!record || busy) return;
+  if (screen !== "done" || !record || busy) return;
   busy = true;
   try {
     if (!world) {
@@ -437,6 +501,7 @@ async function start() {
     world.reset();
     battleLabels.reset();
     aftermath = 0;
+    $("wave-clear").hidden = true;
     game = adventure(spell(record.ids));
     nextWave(game);
     run = beginRun(settings.name || "");
@@ -475,6 +540,7 @@ function hud() {
   const frac = game.charge / game.book.interval;
   $("remaining").textContent =
     ((game.book.interval - game.charge) / 1000).toFixed(1) + " s";
+  $("speed").hidden = game.phase !== "fight" || game.timeScale !== 2;
   $("progress").style.width = frac * 100 + "%";
   const label = $("boss");
   if (game.wave !== 5 && game.wave !== 10) {
@@ -495,7 +561,7 @@ function hud() {
   label.querySelector("i").style.width = 100 * hp / (max * count) + "%";
 }
 function loop(ts) {
-  if (screen !== "battle") return;
+  if (screen !== "battle" || tutorial.active) return;
   const elapsed = last ? ts - last : 0;
   last = ts;
   if (lastFrameEnd && ts - lastFrameEnd > 2000) {
@@ -507,25 +573,42 @@ function loop(ts) {
   const movement = fighting ? move() : [0, 0];
   if (fighting) debt += dt * 1000;
   while (debt >= 10 && game.phase === "fight") {
-    tick(game, ...movement);
+    stepBattle(game, ...movement);
     debt -= 10;
   }
   for (const ev of game.events) score.event(ev, game.book);
   world.render(game, dt, movement, settings.low, settings.calm);
   battleLabels.render(game, world, dt);
-  game.events.length = 0;
   hud();
-  // Keep the fatal hit, its damage and sound on screen before showing a modal.
+  const cleared = game.phase === "between" || game.phase === "won";
+  const warning = game.events.find(ev => ev.kind === "warn");
+  const cast = game.events.find(ev => ev.kind === "cast");
+  game.events.length = 0;
+  if (game.wave === 1) {
+    if (game.phase === "fight" && guideBattleStart()) return;
+    // A long first cast can clear the whole wave. Finish its lesson before
+    // sounding the fanfare so the dialog never cuts off the victory cue.
+    if (cast && guide("cast", () => groundTarget(cast.x, cast.z, Math.min(cast.r, 2)))) return;
+    if (warning && game.phase === "fight" &&
+        guide("danger", () => groundTarget(warning.x, warning.z, warning.r))) return;
+  }
+  if (cleared && $("wave-clear").hidden) {
+    score.scene(null, true);
+    score.cue("wave");
+    $("wave-clear").textContent = "✦  WAVE " + game.wave + "  CLEAR  ✦";
+    $("wave-clear").hidden = false;
+    if (game.wave === 1) tutorial.complete();
+  }
   if (game.phase !== "fight" && !fighting) aftermath += dt;
   lastFrameEnd = performance.now();
   if (aftermath >= 1.55) {
-    if (game.phase === "between") {
-      screen = "between";
-      score.scene(null, true);
-      score.cue("wave");
-      modal("WAVE " + game.wave + " / 10 ✓", btn("next", t.next, "primary"));
-    } else finish();
-    return;
+    if (game.phase !== "between") return finish();
+    nextWave(game);
+    world.reset();
+    battleLabels.reset();
+    $("wave-clear").hidden = true;
+    aftermath = debt = 0;
+    fightMusic();
   }
   frame = requestAnimationFrame(loop);
 }
@@ -540,18 +623,18 @@ function modal(title, actions) {
     "</div></div>";
 }
 function pause() {
-  if (screen !== "battle") return;
+  if (screen !== "battle" || tutorial.active) return;
   screen = "pause";
   score.paused(true);
   cancelAnimationFrame(frame);
   modal(t.pause, btn("resume", t.resume, "primary") + (game.phase === "fight" ? btn("retire?", t.retire) : ""));
 }
 function resume() {
-  if (!["pause", "between"].includes(screen)) return;
+  if (screen !== "pause") return;
   screen = "battle";
   overlay.hidden = true;
   resetInput();
-  fightMusic();
+  if (game.phase === "fight") fightMusic();
   score.paused(false);
   lastFrameEnd = last = 0;
   frame = requestAnimationFrame(loop);
@@ -577,7 +660,7 @@ function finish() {
       " <small>pt</small></h2><p>WAVE " +
       game.wave +
       ' / 10</p><div class="actions">' +
-      btn("start", t.go, "primary") +
+      btn("choose", t.choose, "primary") +
       shareResult() +
       btn("home", t.home) +
       btn("rank", t.rank) +
@@ -643,10 +726,20 @@ document.addEventListener("click", async (e) => {
     const order = $("woven-chant");
     order?.focus({ preventScroll: true });
     order?.scrollIntoView({ block: "start" });
+  } else if (a === "choose") {
+    ids = [...(record?.ids || [])];
+    notice = "";
+    edit();
   } else if (a === "edit") edit();
   else if (a === "phrase" && screen === "edit") {
-    ids = ids.includes(i) ? ids.filter((v) => v !== i) : [...ids, i];
+    const removing = ids.includes(i);
+    const row = button.closest(".lines li");
+    const rowBounds = row?.getBoundingClientRect();
+    ids = removing ? ids.filter((v) => v !== i) : [...ids, i];
     edit();
+    const choice = app.querySelector('.shelf [data-do="phrase:' + i + '"]');
+    burn(choice, removing);
+    if (rowBounds) burn(null, true, rowBounds);
   } else if ((a === "up" || a === "down") && screen === "edit") {
     const j = i + (a === "up" ? -1 : 1);
     [ids[j], ids[i]] = [ids[i], ids[j]];
@@ -661,10 +754,6 @@ document.addEventListener("click", async (e) => {
       score.cue("seal");
       book("done");
     } catch {
-      try {
-        pending = await pendingContract();
-        if (pending) ids = [...pending.ids];
-      } catch {}
       notice = t.savefail;
       book("confirm");
     } finally {
@@ -699,14 +788,7 @@ document.addEventListener("click", async (e) => {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 8000);
   } else if (a === "resume") resume();
-  else if (a === "next" && screen === "between") {
-    nextWave(game);
-    world.reset();
-    battleLabels.reset();
-    aftermath = 0;
-    debt = 0;
-    resume();
-  } else if (a === "retire?" && screen === "pause")
+  else if (a === "retire?" && screen === "pause")
     modal(t.retire + "?", btn("resume", t.resume) + btn("retire", t.retire));
   else if (a === "retire" && screen === "pause") {
     if (game.phase !== "fight") return;
@@ -730,16 +812,17 @@ document.addEventListener("change", async (e) => {
     }
     persist();
   }
-  if (e.target.id === "import" && e.target.files?.length && !record && !busy) {
+  if (e.target.id === "import" && screen === "settings" && e.target.files?.length && !busy) {
     busy = true;
     try {
       const f = e.target.files[0];
       if (f.size > 3000) throw Error();
       record = await restore(await f.text());
       notice = "";
-      book("done");
-    } catch (error) {
-      notice = error.message === "occupied" ? t.occupied : t.savefail;
+      ids = [...record.ids];
+      edit();
+    } catch {
+      notice = t.savefail;
       options();
     } finally {
       busy = false;
@@ -750,7 +833,7 @@ $("pause").onclick = pause;
 const pad = $("pad"),
   stick = $("stick");
 pad.onpointerdown = (e) => {
-  if (screen !== "battle" || stickId !== null) return;
+  if (screen !== "battle" || tutorial.active || stickId !== null) return;
   try {
     pad.setPointerCapture(e.pointerId);
   } catch {
@@ -778,7 +861,7 @@ for (const kind of ["pointerup", "pointercancel", "lostpointercapture"])
   });
 arena.oncontextmenu = (e) => e.preventDefault();
 document.addEventListener("keydown", (e) => {
-  if (e.isComposing || e.target.matches("input,select,textarea")) return;
+  if (tutorial.active || e.isComposing || e.target.matches("input,select,textarea")) return;
   if (binding !== null && screen === "settings") {
     if (e.code === "Escape") {
       binding = null;
@@ -824,22 +907,9 @@ document.addEventListener("visibilitychange", () => {
     pause();
   }
 });
-addEventListener("pageshow", async () => {
-  if (screen === "home" || screen === "edit") {
-    try {
-      const saved = await readContract();
-      if (saved && !record) {
-        record = saved;
-        home();
-      }
-    } catch {}
-  }
-});
 try {
   record = await readContract();
-  if (!record) pending = await pendingContract();
 } catch {
-  readFailed = true;
   notice = t.savefail;
 }
 void connect();

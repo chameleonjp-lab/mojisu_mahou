@@ -91,6 +91,7 @@ export function nextWave(g) {
     spawnAt: 0,
     enemies: [],
     phase: "fight",
+    timeScale: 2,
     invuln: 0,
     events: [],
     player: { x: 0, z: 0 },
@@ -352,4 +353,16 @@ export function tick(g, dx = 0, dz = 0) {
       g.phase = "won";
     } else g.phase = "between";
   }
+}
+
+// Advance one 10 ms interval of real time. Both speeds use the same collision
+// and event ordering. Pushing straight into the rim also counts as standing.
+export function stepBattle(g, dx = 0, dz = 0) {
+  if (g.phase !== "fight") return;
+  if (Math.hypot(dx, dz) <= 0.05) dx = dz = 0;
+  const { x, z } = g.player;
+  tick(g, dx, dz);
+  const moved = Math.abs(g.player.x - x) + Math.abs(g.player.z - z) > 0.000001;
+  g.timeScale = moved ? 1 : 2;
+  if (!moved && g.phase === "fight") tick(g);
 }
