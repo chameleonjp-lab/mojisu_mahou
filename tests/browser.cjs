@@ -86,13 +86,18 @@ const mime = {
     const gameUrl = "https://chameleonjp-lab.github.io/mojisu_mahou/";
     // Intercept the composer in the new tab. No test publishes a post.
     await context.route("https://x.com/intent/tweet?*", route => route.fulfill({body:"composer"}));
-    async function checkShare(resultText) {
+    async function checkShare(expected) {
       const [composer] = await Promise.all([context.waitForEvent("page"), act("share")]);
       await composer.waitForLoadState();
       const link = new URL(composer.url());
       assert.equal(link.origin + link.pathname, "https://x.com/intent/tweet");
-      assert.equal(link.searchParams.get("url"), gameUrl);
-      assert(link.searchParams.get("text").includes(resultText));
+      if (Array.isArray(expected)) {
+        assert.deepEqual(link.searchParams.get("text").split("\n"), expected);
+        assert.equal(link.searchParams.has("url"), false);
+      } else {
+        assert.equal(link.searchParams.get("url"), gameUrl);
+        assert(link.searchParams.get("text").includes(expected));
+      }
       await composer.close();
       assert.equal(page.url(), base);
       assert.equal(await page.getByRole("link", {name:"ランキング"}).getAttribute("href"), ranking);
@@ -254,7 +259,12 @@ const mime = {
     await act("retire");
     await page.locator("#top").waitFor();
     const points = (await page.locator(".result-panel header h2").innerText()).trim();
-    await checkShare("WAVE 2/10 · " + points);
+    const honor = await page.locator(".result-honor").innerText();
+    assert(honor.length > 0);
+    const summary = ["文字数魔法", "WAVE 2/10", points, honor, "#文字数魔法", gameUrl];
+    assert.equal(await page.locator(".pagehead h2").innerText(), summary[0]);
+    assert.deepEqual(await page.locator(".result-summary > *").allTextContents(), summary.slice(1));
+    await checkShare(summary);
     const beforeRetry = await page.locator(".result-chant").innerText();
     await act("retry");
     await act("result");
@@ -395,7 +405,8 @@ const mime = {
     await pupil.locator("#pause").click(); await tap("retire?"); await tap("retire");
     const damageRows = await pupil.locator(".result-rows").nth(1).innerText();
     const pointRows = await pupil.locator(".result-rows").first().innerText();
-    assert(pointRows.includes("−120") && pointRows.includes("5:07.50"));
+    assert(pointRows.includes("−120"));
+    assert(!pointRows.includes("理論") && !pointRows.includes("5:07.50"));
     assert(damageRows.includes("4 HP · 33%") && damageRows.includes("8 HP · 67%"));
     await tap("retry");
     await tap("start");
@@ -404,7 +415,7 @@ const mime = {
     await pupil.keyboard.up("ArrowLeft");
     await pupil.locator(".skip-guide").click();
     await training.close();
-    const visual = await browser.newPage();
+    const visual = await browser.newPage({hasTouch:true, isMobile:true, viewport:{width:402,height:700}});
     await require("./support/battle-view.cjs")(visual, base);
     await visual.close();
     // Old books can remain in the browser. Starting or confirming a spell no

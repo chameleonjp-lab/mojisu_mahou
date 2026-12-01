@@ -148,6 +148,8 @@ const spawnPoints = [
   [0, 6],
 ];
 const gateLead = 1000;
+const gateProtectionMs = 500;
+export const hitProtectionMs = 800;
 function spawn(g) {
   const row = waves[g.wave - 1], i = g.spawn;
   if (i >= row.length || g.enemies.length >= caps[g.wave - 1]) return;
@@ -176,6 +178,7 @@ function spawn(g) {
     type,
     number: i + 1,
     hp: types[type][0],
+    targetableAt: g.time + (boss ? 0 : gateProtectionMs),
     x,
     z,
     warnings: [],
@@ -262,7 +265,7 @@ function hurt(g, e, damage, source) {
   const amount = Math.min(g.hp, damage);
   g.hp -= amount;
   g.damageTaken[source] += amount;
-  g.invuln = g.time + 800;
+  g.invuln = g.time + hitProtectionMs;
   g.events.push({
     kind: "hurt",
     ...g.player,
@@ -304,7 +307,9 @@ function scheduleBoss(g, type) {
   g.bossAt = g.time + (type === "M" ? 1770 : 1600) - (faster ? 220 : 0);
 }
 function cast(g) {
-  const target = g.enemies.reduce((a, b) =>
+  const targets = g.enemies.filter(enemy => enemy.targetableAt <= g.time);
+  if (!targets.length) return;
+  const target = targets.reduce((a, b) =>
     dist(a, g.player) <= dist(b, g.player) ? a : b,
   );
   let kills = 0;
@@ -316,7 +321,7 @@ function cast(g) {
     from: { ...g.player },
     length: g.book.length,
   });
-  for (const e of g.enemies) {
+  for (const e of targets) {
     if (dist(e, target) > g.book.radius) continue;
     const amount = Math.min(e.hp, g.book.damage);
     e.hp -= amount;
@@ -339,7 +344,7 @@ function cast(g) {
   g.enemies = g.enemies.filter((e) => e.hp > 0);
 }
 // The reference clock uses the same wave initialization, slot limits and spawn
-// scheduler as play. Every cast hits every live enemy. Jump directly between
+// scheduler as play. Every cast hits every eligible enemy. Jump directly between
 // spawn/charge events, rounded to the same 10 ms battle ticks.
 const references = new Map();
 export function referenceTime(book) {
@@ -350,7 +355,8 @@ export function referenceTime(book) {
     nextWave(g);
     let readyAt = Math.ceil(castInterval(g) / 20) * 10;
     while (g.spawn < row.length || g.enemies.length) {
-      let next = g.enemies.length ? readyAt : Infinity;
+      const firstTargetAt = Math.min(...g.enemies.map(e => e.targetableAt));
+      let next = Math.max(readyAt, firstTargetAt);
       if (g.spawn < row.length && g.enemies.length < caps[g.wave - 1]) {
         const boss = Boolean(bossPatterns[row[g.spawn]]);
         const spawnEvent = boss ? g.spawnAt : g.gate?.due ?? g.spawnAt - gateLead;
@@ -358,8 +364,9 @@ export function referenceTime(book) {
       }
       g.time = Math.max(g.time + 10, next);
       spawn(g);
-      if (g.time >= readyAt && g.enemies.length) {
-        for (const e of g.enemies) e.hp -= book.damage;
+      const targets = g.enemies.filter(e => e.targetableAt <= g.time);
+      if (g.time >= readyAt && targets.length) {
+        for (const e of targets) e.hp -= book.damage;
         g.enemies = g.enemies.filter(e => e.hp > 0);
         g.casts++;
         readyAt = g.time + Math.ceil(castInterval(g) / 20) * 10;

@@ -92,7 +92,7 @@ for (const ids of [[0], [2, 3, 4], [2, 3, 6, 7, 8, 10]]) {
           recheck = true;
         }
       }
-      assert.equal(firstHit, spell(ids).firstInterval);
+      assert.equal(firstHit, Math.max(1500, spell(ids).firstInterval));
       if (firstHit === 15000) assert.equal(firstMulti, 6);
       assert.equal(g.phase, "won");
       assert.equal(g.wave, 10);
@@ -147,7 +147,11 @@ test("ready charge is held once with no enemy; intermission freezes remaining ti
   assert.equal(g.charge, 6500);
   assert.equal(g.casts, 0);
   g.spawnAt = 0;
-  for (let n = 0; n <= 100; n++) tick(g);
+  for (let n = 0; n < 150; n++) tick(g);
+  assert.equal(g.time, g.enemies[0].targetableAt - 10);
+  assert.equal(g.casts, 0);
+  assert.equal(g.charge, g.book.firstInterval);
+  tick(g);
   assert.equal(g.casts, 1);
   assert.equal(g.charge, 0);
   g.phase = "between";
@@ -208,7 +212,7 @@ test("contact applies to all six enemy types and shares the 800 ms protection", 
 test("numbers report actual HP removed and a killed caster cannot strike on the same tick", () => {
   const g = adventure(spell([2, 3, 4]));
   nextWave(g);
-  for (let n = 0; n < 100; n++) tick(g);
+  for (let n = 0; n < 150; n++) tick(g);
   const e = g.enemies[0];
   Object.assign(e, { x: 0, z: 0, hp: 9 });
   e.warnings = planAttack("ink-peck", e, g.player, g.time - 890, g.random);
@@ -308,7 +312,7 @@ test("only the chant doubles at rest, including at the rim", () => {
   stepBattle(g);
   assert.equal(g.time, 500);
   assert.equal(g.casts, 0);
-  for (let n = 0; n < 50; n++) stepBattle(g);
+  for (let n = 0; n < 100; n++) stepBattle(g);
   assert.equal(g.chantRate, 2);
   assert.equal(g.casts, 1);
   stepBattle(g, 1, 0);
@@ -321,7 +325,7 @@ test("only the chant doubles at rest, including at the rim", () => {
   stepBattle(g, -1, 0);
   assert.equal(g.charge, 40);
   assert.equal(g.chantRate, 1);
-  assert.equal(g.time, 1030);
+  assert.equal(g.time, 1530);
 });
 
 test("idle casting leaves enemy travel, wind-up, impact and spawn on the battle clock", () => {
@@ -449,4 +453,35 @@ test("every attainable length matches the perfect-area, no-hit reference on the 
   retired.damageTaken.attack = 8;
   assert.equal(retired.score, 0);
   assert.equal(retired.points.time, 0);
+});
+
+test("an emerging enemy is excluded from both aim and splash, bosses are immediately eligible", () => {
+  const g = adventure(spell([2,3,6,7,8,10]));
+  nextWave(g);
+  while (g.spawn < 2) tick(g);
+  const [older, fresh] = g.enemies;
+  Object.assign(older, {x:1.5, z:0});
+  Object.assign(fresh, {x:.6, z:0});
+  g.charge = g.book.firstInterval;
+  g.events.length = 0;
+  tick(g);
+  assert(g.events.find(e => e.kind === "cast").x > 1);
+  assert.deepEqual(g.events.filter(e => e.kind === "damage").map(e => e.id), [older.id]);
+  assert.equal(fresh.hp, types.P[0]);
+  g.charge = g.book.interval;
+  while (g.time < fresh.targetableAt - 10) tick(g);
+  assert.equal(g.casts, 1);
+  tick(g);
+  assert.equal(g.casts, 2);
+  assert(g.events.some(e => e.kind === "damage" && e.id === fresh.id));
+
+  for (const wave of [5,10]) {
+    const boss = adventure(spell([0]));
+    boss.wave = wave - 1;
+    nextWave(boss);
+    boss.charge = boss.book.firstInterval;
+    tick(boss);
+    assert.equal(boss.casts, 1);
+    assert.equal(boss.enemies[0].targetableAt, boss.time);
+  }
 });

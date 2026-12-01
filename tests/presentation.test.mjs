@@ -5,6 +5,9 @@ import { mage, monster, animateFigure } from "../js/figures.js";
 import { danceFigure, DANCE_TITLES, DANCE_LOOP_SECONDS } from "../js/dance.js";
 import { createEffects } from "../js/effects.js";
 import { chantAt } from "../js/battle-labels.js";
+import { scoreHonor, honorThresholds } from "../js/honors.js";
+import { locales } from "../js/i18n.js";
+import { createMageProtection } from "../js/world.js";
 import { spell } from "../js/battle.mjs";
 
 test("the last glyph gets its own half second before each phrase changes", () => {
@@ -81,4 +84,43 @@ test("blue lightning tiers hit the centre immediately and keep their silhouette 
       assert.equal(scene.children.length,0);
     }
   }
+});
+
+test("all 50 score bands have distinct titles in each supported language", () => {
+  assert.equal(honorThresholds.length, 50);
+  assert.equal(honorThresholds[0], 0);
+  assert.equal(scoreHonor(1270, "ja"), "青雷の書記");
+  for (const locale of locales) {
+    const titles = honorThresholds.map((minimum, i) => {
+      const title = scoreHonor(minimum, locale);
+      assert(title?.trim());
+      assert.equal(scoreHonor((honorThresholds[i+1] ?? 16701) - 1, locale), title);
+      return title;
+    });
+    assert.equal(new Set(titles).size, 50);
+    if (locale !== "ja") assert.notEqual(titles[0], scoreHonor(0, "ja"));
+  }
+});
+
+test("the battle mage pulses between translucent finishes and restores every shared material", () => {
+  const hero = mage(), original = new Map();
+  hero.traverse(mesh => { if (mesh.isMesh) original.set(mesh, mesh.material); });
+  const setProtection = createMageProtection(hero);
+  const first = original.keys().next().value;
+  setProtection(800, false);
+  const dim = first.material.opacity;
+  setProtection(600, false);
+  assert(dim > 0 && first.material.opacity > dim && first.material.opacity < 1);
+  for (const [mesh, shared] of original) {
+    assert(mesh.material.transparent);
+    assert.notEqual(mesh.material, shared);
+    assert.equal(shared.opacity, 1);
+    assert.equal(shared.transparent, false);
+  }
+  setProtection(300, true);
+  const still = first.material.opacity;
+  setProtection(100, true);
+  assert.equal(first.material.opacity, still);
+  setProtection(0, false);
+  for (const [mesh, shared] of original) assert.equal(mesh.material, shared);
 });

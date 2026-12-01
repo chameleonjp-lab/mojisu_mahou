@@ -1,5 +1,5 @@
 import * as T from "../vendor/three.module.min.js";
-import { arenaRadius, types } from "./battle.mjs";
+import { arenaRadius, hitProtectionMs, types } from "./battle.mjs";
 import { mage, monster, animateFigure } from "./figures.js";
 import { tiledRoof, addSkyline } from "./tower.js";
 import { createEffects } from "./effects.js";
@@ -97,6 +97,33 @@ function makeWarpGate() {
   root.visible = false;
   return { root, runes };
 }
+// The home mage and enemies share the original finishes. Only swap materials
+// on the battle mage, so blinking never changes another figure or its shadow.
+export function createMageProtection(player) {
+  const meshes = [], translucent = new Map();
+  player.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    const normal = mesh.material;
+    if (!translucent.has(normal)) {
+      const faded = normal.clone();
+      faded.transparent = true;
+      translucent.set(normal, faded);
+    }
+    meshes.push({ mesh, normal, faded: translucent.get(normal) });
+  });
+  let active = false;
+  return (remaining, calm) => {
+    const protectedNow = remaining > 0;
+    if (active !== protectedNow) {
+      for (const { mesh, normal, faded } of meshes) mesh.material = protectedNow ? faded : normal;
+      active = protectedNow;
+    }
+    if (!active) return;
+    const elapsed = hitProtectionMs - remaining;
+    const opacity = calm ? .48 : .48 - .24 * Math.cos(elapsed * 2 * Math.PI / 400);
+    for (const material of translucent.values()) material.opacity = opacity;
+  };
+}
 export function makeWorld(canvas) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -158,6 +185,7 @@ export function makeWorld(canvas) {
     root.add(m);
   }
   const player = mage();
+  const showProtection = createMageProtection(player);
   shadow(player, 0.52);
   player.scale.setScalar(1.18);
   scene.add(player);
@@ -170,7 +198,7 @@ export function makeWorld(canvas) {
   const effects = createEffects(scene);
   const projected = new T.Vector3(), muzzle = new T.Vector3();
   const gem = player.getObjectByName("spell-origin");
-  let playerCast = 0, playerHurt = 0, framingTarget = null, linger = 0, cameraX = null;
+  let playerCast = 0, playerHurt = 0;
   // Project into CSS pixels so labels follow the same camera at every pixel ratio.
   function project(x, y, z) {
     projected.set(x, y, z).project(camera);
@@ -190,7 +218,8 @@ export function makeWorld(canvas) {
   let lastW = 0,
     lastH = 0,
     lastRatio = 0;
-  const mouseScreen = matchMedia("(hover: hover) and (pointer: fine)");
+  camera.position.set(0, 11, 16);
+  camera.lookAt(0, .25, -1.35);
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   function render(g, dt, movement, low, calm) {
     calm = calm || reducedMotion.matches;
@@ -198,6 +227,15 @@ export function makeWorld(canvas) {
       h = canvas.clientHeight,
       ratio = Math.min(devicePixelRatio || 1, low ? 1 : 1.7);
     if (!w || !h) return;
+    if (w !== lastW || h !== lastH) {
+      const aspect = w / h;
+      const halfWidth = Math.max(10.4, 7.5 * aspect);
+      camera.left = -halfWidth;
+      camera.right = halfWidth;
+      camera.top = halfWidth / aspect;
+      camera.bottom = -camera.top;
+      camera.updateProjectionMatrix();
+    }
     if (w !== lastW || h !== lastH || ratio !== lastRatio) {
       renderer.setPixelRatio(ratio);
       renderer.setSize(w, h, false);
@@ -205,29 +243,7 @@ export function makeWorld(canvas) {
       lastH = h;
       lastRatio = ratio;
     }
-    let nearest = null, distance = Infinity;
-    for (const e of g.enemies) {
-      const d = (g.player.x-e.x)**2 + (g.player.z-e.z)**2;
-      if (d < distance) { nearest = e; distance = d; }
-    }
     const castEvent = g.events.find(ev => ev.kind === "cast");
-    if (castEvent) { framingTarget = castEvent; linger = 1.55; }
-    else linger = Math.max(0, linger - dt);
-    const target = linger > 0 ? framingTarget : nearest;
-    const aspect = w / h;
-    const base = Math.max(6, Math.min(10, 6 / aspect));
-    const center = g.player.x * .8;
-    const targetX = target ? target.x : center;
-    const gap = Math.max(0, Math.abs(targetX-center) - base*aspect*.67);
-    const desired = center + Math.sign(targetX-center)*gap*.62;
-    cameraX = cameraX === null ? desired : cameraX + (desired-cameraX)*(1-Math.exp(-dt*6));
-    let halfWidth = Math.max(base*aspect, Math.abs(targetX-cameraX)+.95, Math.abs(g.player.x-cameraX)+.85);
-    const zCentre = g.player.z * .74 - 1.35;
-    function keepVisible(x, height, z, sideMargin) {
-      const vertical = Math.abs((height - .25) * .85 - (z - zCentre) * .53);
-      halfWidth = Math.max(halfWidth, (Math.abs(x - cameraX) + .9) / sideMargin,
-        (vertical + .75) * aspect / .70);
-    }
     gate.root.visible = Boolean(g.gate && g.phase === "fight");
     if (gate.root.visible) {
       const { x, z, opensAt } = g.gate;
@@ -236,25 +252,8 @@ export function makeWorld(canvas) {
       const scale = calm ? 1 : .65 + .35 * Math.min(1, age * 4);
       gate.root.scale.set(.83 * scale, 1.08 * scale, 1);
       gate.runes.rotation.z = calm ? 0 : age * 2;
-      keepVisible(x, 1.08, z, .92);
+      gate.root.rotation.y = Math.atan2(camera.position.x - x, camera.position.z - z);
     }
-    for (const e of g.enemies) {
-      if (e.type === "M" || e.type === "Z") keepVisible(e.x, 4, e.z, .78);
-    }
-    // On larger screens show the entire roof in a stationary view, so the
-    // ground under the mouse stays in place as the mage approaches it.
-    const fullRoof = mouseScreen.matches || (w >= 740 && h >= 600);
-    if (fullRoof) halfWidth = Math.max(10.4, 7.5 * aspect);
-    const size = halfWidth / aspect;
-    camera.left = -halfWidth;
-    camera.right = halfWidth;
-    camera.top = size;
-    camera.bottom = -size;
-    camera.updateProjectionMatrix();
-    const x = fullRoof ? 0 : cameraX, z = fullRoof ? 0 : g.player.z * .74;
-    camera.position.set(x, 11, z + 16);
-    camera.lookAt(x, 0.25, z - 1.35);
-    if (gate.root.visible) gate.root.rotation.y = Math.atan2(x - gate.root.position.x, z + 16 - gate.root.position.z);
     player.position.set(g.player.x, 0, g.player.z);
     const moving = g.phase === "fight" && g.chantRate === 1;
     clock.dial.visible = g.phase === "fight" && g.chantRate === 2;
@@ -287,7 +286,7 @@ export function makeWorld(canvas) {
       if (actor && ev.kind === "strike") actor.cast = 1;
     }
     const protection = g.invuln - g.time;
-    player.visible = low || calm || g.phase !== "fight" || protection <= 0 || protection % 400 < 300;
+    showProtection(g.phase === "fight" ? protection : 0, calm);
     animateFigure(player, { time: g.time, movement: moving ? 1 : 0, cast: playerCast, hurt: playerHurt, calm });
     for (const e of g.enemies) {
       const actor = actors.get(e.id), model = actor.model;
@@ -316,7 +315,7 @@ export function makeWorld(canvas) {
     actors.clear();
     effects.reset();
     gate.root.visible = false;
-    framingTarget = cameraX = null; linger = 0;
+    showProtection(0, false);
     player.rotation.y = 0;
     playerHurt = playerCast = 0;
     clockRise = 1;

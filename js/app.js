@@ -10,6 +10,7 @@ import {
   waves,
   referenceTime,
 } from "./battle.mjs";
+import { scoreHonor } from "./honors.js";
 import { createScore } from "./score.js";
 import { createBattleLabels } from "./battle-labels.js";
 import { tutorialText } from "./tutorial-text.js";
@@ -123,12 +124,21 @@ function btn(action, label, cls = "", attrs = "") {
     "</button>"
   );
 }
+function resultSummary() {
+  return {
+    wave: "WAVE " + game.wave + "/" + waves.length,
+    points: game.score.toLocaleString(lang),
+    honor: scoreHonor(game.score, lang),
+  };
+}
 function openShare() {
-  const message = screen === "result"
-    ? t.title + " · WAVE " + game.wave + "/10 · " + game.score.toLocaleString(lang) + " pt"
-    : t.title + " · " + t.intro;
   const intent = new URL("https://x.com/intent/tweet");
-  intent.search = new URLSearchParams({ text: message + " #文字数魔法", url: canonical });
+  if (screen === "result") {
+    const { wave, points, honor } = resultSummary();
+    intent.searchParams.set("text", [t.title, wave, points + " pt", honor, "#文字数魔法", canonical].join("\n"));
+  } else {
+    intent.search = new URLSearchParams({ text: t.title + " · " + t.intro + " #文字数魔法", url: canonical });
+  }
   window.open(intent.href, "_blank", "noopener,noreferrer");
 }
 function rankingLink() {
@@ -585,7 +595,7 @@ function hud() {
   bar.classList.toggle("critical", game.hp < 30 && game.hp > 0);
   const interval = castInterval(game);
   const frac = game.charge / interval;
-  const ready = game.phase === "fight" && game.charge >= interval && !game.enemies.length;
+  const ready = game.phase === "fight" && game.charge >= interval;
   $("remaining").textContent = ready ? t.ready : (Math.ceil((interval - game.charge) / 100) / 10).toFixed(1) + " s";
   $("clock").classList.toggle("ready", ready);
   $("speed").hidden = ready || game.phase !== "fight" || game.chantRate !== 2;
@@ -721,6 +731,7 @@ function finish() {
   result();
 }
 function result() {
+  const { wave, points, honor } = resultSummary();
   const {contact, attack} = game.damageTaken;
   const total = contact + attack;
   const contactPercent = total ? Math.round(contact * 100 / total) : 0;
@@ -730,13 +741,16 @@ function result() {
   const rows = entries => '<dl class="result-rows">' + entries.map(([k,v]) =>
     '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join("") + '</dl>';
   page(
-    "result", resultTitle + ' <span class="wave-no">· WAVE ' + game.wave + "</span>",
-    '<div class="panel result-panel"><header><h2>' + game.score.toLocaleString(lang) + ' <small>pt</small></h2><div class="actions">' +
+    "result", t.title,
+    '<div class="panel result-panel"><header><div class="result-summary"><p class="wave-no">' + wave + '</p>' +
+      '<h2>' + points + ' <small>pt</small></h2><p class="result-honor">' + esc(honor) + '</p>' +
+      '<p>#文字数魔法</p><a href="' + canonical + '" target="_blank" rel="noopener noreferrer">' + canonical +
+      '</a></div><p class="outcome">' + resultTitle + '</p><div class="actions">' +
       btn("retry", t.retry, "primary") + btn("choose", t.choose) + btn("share", t.share, "x-share") + btn("home", t.home) + rankingLink() +
       '</div></header><section><h3>' + t.score + '</h3>' +
       rows([[t.kills, game.points.kills], [t.wavePoints, game.points.waves], [t.clearPoints, game.points.clear],
         [t.timeBonus, game.points.time], [t.penalty, "−" + game.damagePenalty],
-        [t.battleTime, duration(game.battleMs)], [t.reference, duration(referenceTime(game.book))],
+        [t.battleTime, duration(game.battleMs)],
         [t.casts, game.casts], [t.multi, game.multi], [t.best, settings.best]]) +
       '</section><section><h3>' + t.healthLost + '</h3>' + rows([
         [t.contact, contact + ' HP · ' + contactPercent + '%'],
