@@ -466,7 +466,10 @@ const mime = {
       const saved = JSON.parse(localStorage.getItem("mojisu-settings-v1"));
       localStorage.setItem("mojisu-settings-v1", JSON.stringify({...saved, best:3000, calm:true}));
     });
+    // Storage changes can reach another tab after the writing tab returns.
+    await oldTab.waitForFunction(() => JSON.parse(localStorage.getItem("mojisu-settings-v1")).best === 3000);
     await oldTab.locator("#name").fill("星");
+    await otherTab.waitForFunction(() => JSON.parse(localStorage.getItem("mojisu-settings-v1")).name === "星");
     const saved = await otherTab.evaluate(() => JSON.parse(localStorage.getItem("mojisu-settings-v1")));
     assert.equal(saved.best, 3000);
     assert.equal(saved.calm, true);

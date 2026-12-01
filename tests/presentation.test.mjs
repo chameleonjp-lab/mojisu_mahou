@@ -110,10 +110,13 @@ test("the result mage raises both hands to celebrate and bows after a loss", () 
   const model = mage(), j = model.userData.joints;
   const height = joint => joint.getWorldPosition(new Vector3()).y;
   poseResultMage(model,"won");
+  assert(j["face-cheer"].visible);
   assert(height(j.staff) > height(j["casting-arm"]));
+  assert(j.staff.getWorldPosition(new Vector3()).x > .52);
   assert(height(j["book-elbow"]) > height(j["book-arm"]));
   assert(j.head.rotation.x < 0);
   poseResultMage(model,"lost");
+  assert(!j["face-cheer"].visible && j["face-hurt"].visible);
   assert(height(j.staff) < height(j["casting-arm"]));
   assert(j.head.rotation.x > .3 && j.spine.rotation.x > .3);
   poseResultMage(model,"retired");

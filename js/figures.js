@@ -171,6 +171,7 @@ function boot(b, x, z, col, sole, height = 0.55, withShoe = true) {
   if (withShoe) shoe(b,x,z,col,sole);
   lathe(b,sole,[[height-0.064,0.132,0.139,x,z-0.025],[height-0.046,0.14,0.143,x,z-0.025],[height-0.022,0.146,0.143,x,z-0.025]],{count:14});
 }
+const mageExpressions = ["travel", "idle", "cast", "hurt", "cheer"];
 function face(b) {
   const skin = 0xf6b995;
   lathe(b,skin,[[1.74,0.07,0.09,0,0.09],[1.78,0.165,0.185,0,0.062],[1.85,0.25,0.257,0,0.037],[1.96,0.326,0.291,0,0.009],[2.075,0.356,0.31,0,-0.006],[2.20,0.345,0.316,0,-0.027],[2.33,0.24,0.24,0,-0.04],[2.39,0.055,0.05,0,-0.04]],{count:32});
@@ -180,7 +181,7 @@ function face(b) {
     b.oval(0xedaa92,[k*0.226,1.956,0.233],[0.042,0.018,0.012],[0,k*0.56,0]);
   }
   sweep(b,skin,[[0,2.052,0.287,0.035,0.026],[0,1.984,0.312,0.041,0.036],[0,1.958,0.329,0.042,0.029],[0,1.947,0.304,0.022,0.014]]);
-  for (const expression of ["travel", "idle", "cast", "hurt"]) {
+  for (const expression of mageExpressions) {
     const features = joint(b.node, "face-" + expression);
     features.node.visible = expression === "travel";
     sculptExpression(features, expression);
@@ -188,11 +189,12 @@ function face(b) {
   }
 }
 function sculptExpression(b, expression) {
-  const resting = expression === "idle", hurt = expression === "hurt", casting = expression === "cast";
+  const resting = expression === "idle", hurt = expression === "hurt", casting = expression === "cast",
+    cheering = expression === "cheer";
   for (const k of sides) {
-    if (resting || hurt) {
+    if (resting || hurt || cheering) {
       // Curved relaxed lids for meditation, angular compressed lids for pain.
-      const mid = hurt ? 2.075 : 2.027;
+      const mid = cheering ? 2.10 : hurt ? 2.075 : 2.027;
       sweep(b,ink,[[k*.045,2.048,.318,.005],[k*.118,mid,.325,.015],
         [k*.176,mid-.004,.303,.013],[k*.236,2.062,.247,.005]],{axis:[0,1,0]});
     } else {
@@ -210,7 +212,10 @@ function sculptExpression(b, expression) {
     sweep(b,0x835653,[[k*.06,inner,.302,.009],[k*.15,(inner+outer)/2+.015,.288,.017],
       [k*.218,outer,.25,.005]],{axis:[0,1,0]});
   }
-  if (casting || hurt) {
+  if (cheering) {
+    b.oval(0x743e4e,[0,1.88,.284],[.091,.048,.018]);
+    b.oval(0xf29a93,[0,1.861,.299],[.062,.019,.007]);
+  } else if (casting || hurt) {
     const width = hurt ? .074 : .049;
     b.oval(0x743e4e,[0,1.875,.283],[width, hurt ? .031 : .055,.016]);
     b.oval(hurt ? 0xffe0c8 : 0xd78180,[0,hurt ? 1.886 : 1.85,.296],[width*.78,.012,.007]);
@@ -663,12 +668,18 @@ export function poseResultMage(model, outcome) {
   const {joints} = model.userData;
   const won = outcome === "won", lost = outcome === "lost";
   animateFigure(model, {calm:true, hurt:lost ? 1 : 0});
+  if (won) {
+    joints["face-idle"].visible = false;
+    joints["face-cheer"].visible = true;
+  }
   joints.spine.rotation.set(lost ? .48 : won ? -.09 : 0, 0, lost ? .05 : 0);
   joints.head.rotation.set(lost ? .52 : won ? -.19 : .05, 0, 0);
-  joints["casting-arm"].rotation.set(won ? -.62 : .14, 0, won ? 2.03 : .08);
-  joints["book-arm"].rotation.set(won ? -.62 : .14, 0, won ? -2.03 : -.08);
-  joints["wand-elbow"].rotation.x = joints["book-elbow"].rotation.x = won ? -.9 : lost ? .32 : 0;
-  joints.staff.rotation.set(won ? .76 : 0, 0, won ? -2.45 : lost ? -.34 : 0);
+  // Open the elbows outwards so both hands clear the face and the hat brim.
+  joints["casting-arm"].rotation.set(won ? -.16 : .14, won ? -.27 : 0, won ? 1.83 : .08);
+  joints["book-arm"].rotation.set(won ? -.16 : .14, won ? .27 : 0, won ? -1.83 : -.08);
+  joints["wand-elbow"].rotation.set(won ? .55 : lost ? .32 : 0, won ? .54 : 0, won ? -1.50 : 0);
+  joints["book-elbow"].rotation.set(won ? 1.19 : lost ? .32 : 0, won ? -.89 : 0, won ? 2.01 : 0);
+  joints.staff.rotation.set(won ? .74 : 0, won ? -.32 : 0, won ? -.72 : lost ? -.34 : 0);
 }
 export const monster=(type)=>figurine(type);
 export function animateFigure(model,{time=0,movement=0,warning=0,cast=0,hurt=0,calm=false,phase=0}={}){
@@ -687,7 +698,7 @@ export function animateFigure(model,{time=0,movement=0,warning=0,cast=0,hurt=0,c
   }
   if(type==='mage'){
     const expression = hurt > .06 ? "hurt" : cast > .06 ? "cast" : move ? "travel" : "idle";
-    for (const face of ["travel", "idle", "cast", "hurt"])
+    for (const face of mageExpressions)
       joints["face-" + face].visible = face === expression;
     joints.head.rotation.x = hurt * -.22 + cast * -.12 + (move ? 0 : .055);
     joints.head.rotation.z = hurt * .16;

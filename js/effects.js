@@ -529,7 +529,8 @@ function buildSpell(scene, event, length, low, origin) {
     return new T.Vector3(radius*Math.cos(angle), y, radius*Math.sin(angle));
   }
   const top = polar(.55 + event.r*.14,phase,height);
-  const spine = stroke(jaggedPath(top,target,8+tier*2,filament*2.9,phase),filament,0,"thunderbolt");
+  const kink = .28 + .085*tier;
+  const spine = stroke(jaggedPath(top,target,8+tier,kink,phase),filament,0,"thunderbolt");
   const satellites = lightningBoltCount(length) - 1;
   // Equal-area spacing fills the interior as well as the rim. The golden angle
   // keeps neighbouring bolts from falling on the same radial line.
@@ -539,7 +540,7 @@ function buildSpell(scene, event, length, low, origin) {
     const radius = event.r*.92*Math.sqrt((i+1)/satellites);
     const landing = polar(radius,angle,.11);
     const sky = polar(radius*1.12,angle+.14,height*(.70+.09*(i%4)));
-    stroke(jaggedPath(sky,landing,low ? 6 : 9,filament*1.8,phase+i+2),
+    stroke(jaggedPath(sky,landing,low ? 6 : 9,kink*.8,phase+i+2),
       filament*.76,.026*(1+i%5),"thunderbolt");
   }
   const forks = tier + 1;
@@ -547,7 +548,7 @@ function buildSpell(scene, event, length, low, origin) {
     const joint = spine[Math.floor(spine.length*(.28+.07*i))];
     const angle = phase + .5 + i*TAU/forks;
     const end = polar(event.r*(.49+.07*i),angle,.19);
-    stroke(jaggedPath(joint,end,6,filament*1.8,phase-i),filament*.48,.025+.018*i,"lightning-fork");
+    stroke(jaggedPath(joint,end,6,kink*.7,phase-i),filament*.48,.025+.018*i,"lightning-fork");
   }
   const arcCount = (tier + 1) * (low ? 1 : 2);
   for (let i = 0; i < arcCount; i++) {
