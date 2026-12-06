@@ -55,6 +55,17 @@ const mime = {
         : {}),
     });
   try {
+    const newContext = browser.newContext.bind(browser);
+    browser.newContext = async options => {
+      const c = await newContext(options);
+      await c.route("**/*", route => {
+        const url = route.request().url();
+        return url.startsWith(base) || url.startsWith("blob:" + new URL(base).origin + "/")
+          ? route.continue() : route.abort();
+      });
+      return c;
+    };
+    browser.newPage = async options => (await browser.newContext(options)).newPage();
     const context = await browser.newContext({
         viewport: { width: 402, height: 700 },
         hasTouch: true,
@@ -92,8 +103,8 @@ const mime = {
       const link = new URL(composer.url());
       assert.equal(link.origin + link.pathname, "https://x.com/intent/tweet");
       if (Array.isArray(expected)) {
-        assert.deepEqual(link.searchParams.get("text").split("\n"), expected);
-        assert.equal(link.searchParams.has("url"), false);
+        assert.deepEqual(link.searchParams.get("text").replace(/\r\n/g, "\n").split("\n"), expected);
+        assert.equal(link.searchParams.get("url"), gameUrl);
       } else {
         assert.equal(link.searchParams.get("url"), gameUrl);
         assert(link.searchParams.get("text").includes(expected));
@@ -261,14 +272,23 @@ const mime = {
     const points = (await page.locator(".result-panel header h2").innerText()).trim();
     const honor = await page.locator(".result-honor").innerText();
     assert(honor.length > 0);
-    const summary = ["文字数魔法", "WAVE 2/10 · 5文字魔法", points, honor, "#文字数魔法", gameUrl];
+    const outcome = (await page.locator(".result-summary .outcome").innerText()).trim();
+    const bestLabel = await page.locator(".result-new-best").allTextContents();
+    const summary = ["文字数魔法", "WAVE 2/10 · 5文字魔法", points, honor, outcome, ...bestLabel, "#文字数魔法"];
     assert.equal(await page.locator(".pagehead h2").innerText(), summary[0]);
     assert.equal(await page.locator(".result-wave").innerText(), summary[1]);
-    assert.deepEqual(await page.locator(".result-summary > :not(.outcome)").allTextContents(), summary.slice(2,4));
+    assert.deepEqual(await page.locator(".result-summary > h2,.result-honor").allTextContents(), summary.slice(2,4));
     assert(!(await page.locator(".result-panel").innerText()).includes("#文字数魔法"));
     assert.equal(await page.locator('.result-panel a[href="' + gameUrl + '"]').count(), 0);
     await page.locator(".result-stage canvas").waitFor();
+    await page.waitForFunction(() => document.querySelector("#result-share-save").href.startsWith("blob:"));
+    await page.evaluate(() => Object.defineProperty(navigator,"canShare",{value:()=>false,configurable:true}));
+    const save = page.waitForEvent("download");
     await checkShare(summary);
+    const download = await save;
+    assert.equal(download.suggestedFilename(), "mojisu-mahou-result.png");
+    const bytes = await fs.readFile(await download.path());
+    assert.deepEqual([...bytes.subarray(0,8)],[137,80,78,71,13,10,26,10]);
     const beforeRetry = await page.locator(".result-chant").innerText();
     await act("retry");
     await act("result");

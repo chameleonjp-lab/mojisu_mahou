@@ -1,12 +1,13 @@
 // Cache only this game's versioned shell; leave API requests and other games alone.
 const root = new URL("./", self.location.href),
   prefix = "mojisu-mahou:" + root.pathname + ":",
-  cacheName = prefix + "20261202.5-result-spell-length";
+  cacheName = prefix + "20261206.1-result-image";
 const files = [
   "",
   "index.html",
   "style.css",
   "js/app.js",
+  "js/result-share.js",
   "js/honors.js",
   "js/tutorial.js",
   "js/tutorial-text.js",

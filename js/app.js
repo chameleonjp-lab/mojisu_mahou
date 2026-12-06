@@ -18,6 +18,7 @@ import { helpText } from "./help-text.js";
 import { createTutorial } from "./tutorial.js";
 import { strings, detect, locales } from "./i18n.js";
 import { meaning } from "./meanings.js";
+import { createResultShare, resultShareCopy } from "./result-share.js";
 import { beginRun, endRun, connect, rankings, canonical, rankingUrl } from "./lab.js";
 
 const $ = (id) => document.getElementById(id),
@@ -52,6 +53,7 @@ function readSettings() {
 }
 const settings = readSettings();
 const score = createScore();
+const resultSharing = createResultShare();
 score.muted(Boolean(settings.mute));
 const battleLabels = createBattleLabels(arena);
 let lang = locales.includes(settings.lang)
@@ -133,13 +135,9 @@ function resultSummary() {
   };
 }
 function openShare() {
+  if (screen === "result") return resultSharing.share();
   const intent = new URL("https://x.com/intent/tweet");
-  if (screen === "result") {
-    const { waveLine, points, honor } = resultSummary();
-    intent.searchParams.set("text", [t.title, waveLine, points + " pt", honor, "#文字数魔法", canonical].join("\n"));
-  } else {
-    intent.search = new URLSearchParams({ text: t.title + " · " + t.intro + " #文字数魔法", url: canonical });
-  }
+  intent.search = new URLSearchParams({ text: t.title + " · " + t.intro + " #文字数魔法", url: canonical });
   window.open(intent.href, "_blank", "noopener,noreferrer");
 }
 function rankingLink() {
@@ -153,11 +151,12 @@ function showStage(mode, outcome) {
   const host = $("menu-stage");
   if (!host) return;
   stageModule ??= import("./menu-stage.js");
-  stageModule.then(({createMenuStage}) => {
+  return stageModule.then(({createMenuStage}) => {
     if (!host.isConnected || screen !== mode) return;
     menuStage ??= createMenuStage();
     menuStage.mount(host, mode, settings, outcome);
     menuStage.freeze(tutorial.active);
+    return menuStage;
   }).catch(() => { stageModule = null; });
 }
 const tutorial = createTutorial(() => {
@@ -219,6 +218,7 @@ function burn(button, removing, bounds) {
   setTimeout(() => flame.remove(), 800);
 }
 function entering(page) {
+  resultSharing.clear();
   menuStage?.mount(null, null, settings);
   screen = page;
   score.scene(page === "result" ? "results" : "selection", page === "result");
@@ -720,9 +720,10 @@ function finish() {
   );
   run = null;
   resetInput();
+  const newBest = game.score > (settings.best || 0);
   settings.best = Math.max(settings.best || 0, game.score);
   persist("best");
-  const record = {runId, status: "local"};
+  const record = {runId, status: "local", newBest};
   lastResult = record;
   receipt.then(status => {
     if (lastResult !== record || record.status === "sent") return;
@@ -739,27 +740,50 @@ function result() {
   const resultTitle = game.phase === "won" ? t.win : game.phase === "lost" ? t.fallen : t.retreated;
   const tip = game.book.length >= 25 && game.phase === "lost" ? t.tipLong :
     contact > attack ? t.tipContact : t.tipFloor;
+  const scoreRows = [[t.kills,game.points.kills],[t.wavePoints,game.points.waves],[t.clearPoints,game.points.clear],
+    [t.timeBonus,game.points.time],[t.penalty,game.damagePenalty ? "−"+game.damagePenalty : "0"],
+    [t.battleTime,duration(game.battleMs)],[t.casts,game.casts],[t.multi,game.multi],[t.best,settings.best ?? 0]];
+  const damageRows = [[t.contact,contact+' HP · '+contactPercent+'%'],
+    [t.attack,attack+' HP · '+(total ? 100-contactPercent : 0)+'%']];
+  const scoreText = points + " pt";
+  const copy = resultShareCopy(lang);
+  const bestUpdated = lastResult?.newBest ? copy[5] : "";
+  const post = [t.title,waveLine,scoreText,honor,resultTitle,bestUpdated,"#文字数魔法"].filter(Boolean).join("\n");
+  const intent = new URL("https://x.com/intent/tweet");
+  intent.search = new URLSearchParams({text:post,url:canonical});
   const rows = entries => '<dl class="result-rows">' + entries.map(([k,v]) =>
-    '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join("") + '</dl>';
+    '<div><dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd></div>').join("") + '</dl>';
   page(
     "result", t.title,
     '<div class="panel result-panel"><header><p class="result-wave">' + esc(waveLine) + '</p><div class="result-hero"><div class="result-summary">' +
       '<h2>' + points + ' <small>pt</small></h2><p class="result-honor">' + esc(honor) + '</p>' +
-      '<p class="outcome">' + resultTitle + '</p></div><div id="menu-stage" class="result-stage" aria-hidden="true"></div></div><div class="actions">' +
-      btn("retry", t.retry, "primary") + btn("choose", t.choose) + btn("share", t.share, "x-share") + btn("home", t.home) + rankingLink() +
-      '</div></header><section><h3>' + t.score + '</h3>' +
-      rows([[t.kills, game.points.kills], [t.wavePoints, game.points.waves], [t.clearPoints, game.points.clear],
-        [t.timeBonus, game.points.time], [t.penalty, game.damagePenalty ? "−" + game.damagePenalty : "0"],
-        [t.battleTime, duration(game.battleMs)],
-        [t.casts, game.casts], [t.multi, game.multi], [t.best, settings.best]]) +
-      '</section><section><h3>' + t.healthLost + '</h3>' + rows([
-        [t.contact, contact + ' HP · ' + contactPercent + '%'],
-        [t.attack, attack + ' HP · ' + (total ? 100 - contactPercent : 0) + '%']]) +
+      '<p class="outcome">' + esc(resultTitle) + '</p>' +
+      (bestUpdated ? '<p class="result-new-best">' + esc(bestUpdated) + '</p>' : '') +
+      '</div><div id="menu-stage" class="result-stage" aria-hidden="true"></div></div><div class="actions">' +
+      btn("retry", t.retry, "primary") + btn("choose", t.choose) + btn("share", t.share, "x-share", 'id="result-share" disabled aria-busy="true"') + btn("home", t.home) + rankingLink() +
+      '</div><details id="result-share-actions" class="result-share-actions"><summary>' + esc(copy[0]) + '</summary>' +
+      '<p id="result-share-hint" role="status"></p><div class="actions"><a id="result-share-save" class="button" download="mojisu-mahou-result.png" hidden>' +
+      esc(copy[1]) + '</a><a class="button" href="' + esc(intent.href) + '" target="_blank" rel="noopener noreferrer">' + esc(copy[2]) +
+      '</a></div></details></header><section><h3>' + t.score + '</h3>' + rows(scoreRows) +
+      '</section><section><h3>' + t.healthLost + '</h3>' + rows(damageRows) +
       '<h3>' + t.chantOrder + '</h3><div class="result-chant">' + game.book.ids.map(id =>
         '<p>' + verse(id) + '</p>').join('') + '</div><p class="result-tip">' + tip + '</p></section><section class="result-ranking"><h3>' +
       t.rank + ' · 30</h3><div id="receipt" role="status"></div><div id="top"></div></section></div>',
   );
-  showStage("result", game.phase);
+  const stage = showStage("result", game.phase);
+  const portraitHost=$("menu-stage");
+  const portrait = Promise.race([
+    Promise.resolve(stage).then(stage=>portraitHost?.isConnected && screen==="result" ? (stage?.snapshot() ?? null) : null).catch(()=>null),
+    new Promise(resolve=>setTimeout(()=>resolve(null),8000)),
+  ]);
+  resultSharing.prepare({
+    lang,title:t.title,waveLine,score:scoreText,honor,outcome:resultTitle,bestUpdated,
+    sections:[{title:t.score,rows:scoreRows},{title:t.healthLost,rows:damageRows}],
+    chantTitle:t.chantOrder,
+    chants:game.book.ids.map(id=>({japanese:verseParts[id].join(""),meaning:lang==="ja"?"":meaning(lang,id)})),
+    tip,text:post,url:canonical,intent:intent.href,
+    button:$("result-share"),downloadLink:$("result-share-save"),hint:$("result-share-hint"),details:$("result-share-actions"),
+  },portrait);
   updateReceipt();
   void showRanking($("top"));
 }

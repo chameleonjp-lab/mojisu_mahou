@@ -138,5 +138,17 @@ export function createMenuStage() {
     stop();
     if (host?.isConnected) draw(performance.now());
   }
-  return {mount, freeze};
+  function snapshot() {
+    if(mode!=="result" || !host?.isConnected || !width || !height) return null;
+    // Copy immediately after rendering: no persistent GPU drawing buffer is needed.
+    renderer.render(scene,camera);
+    const shot=document.createElement("canvas");
+    shot.width=renderer.domElement.width;
+    shot.height=renderer.domElement.height;
+    const ctx=shot.getContext("2d");
+    if(!ctx) return null;
+    ctx.drawImage(renderer.domElement,0,0);
+    return shot;
+  }
+  return {mount, freeze, snapshot};
 }
