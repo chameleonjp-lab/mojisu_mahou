@@ -941,3 +941,8 @@ td {
 .result-summary .outcome { margin-top: .65em; }
 .result-stage { position: relative; height: clamp(155px, 42vw, 268px); }
 .result-stage canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+
+.result-new-best { color: var(--gold); font-weight: 750; }
+.result-share-actions { margin-top: .5rem; padding: .45rem 0; color: #e5cfaa; }
+.result-share-actions summary { cursor: pointer; }
+#result-share-hint:empty { display: none; }
