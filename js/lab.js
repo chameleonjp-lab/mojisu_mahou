@@ -1,3 +1,8 @@
+import { createReceiptBatchClient, createReceiptOutbox } from "./receipt-batch.js";
+
+// Fresh starts are not enrolled until the scoped counting RPC and date readers
+// are reviewed and enabled. Previously accepted outbox rows are still drained.
+const enrollMojisuBatch = false;
 export const slug = "mojisu_mahou",
   canonical = "https://chameleonjp-lab.github.io/mojisu_mahou/",
   rankingUrl = "https://chameleonjp-lab.github.io/chameleonjp_lab/ranking.html?game=" + slug;
@@ -8,7 +13,7 @@ const prefix = "mojisu-lab:v1:",
   deliveries = new Map();
 let active = null,
   checking = null;
-async function request(path, body) {
+async function request(path, body, keepalive = false) {
   const controller = new AbortController(),
     timeout = setTimeout(() => controller.abort(), 7000);
   try {
@@ -17,6 +22,7 @@ async function request(path, body) {
       headers: { apikey, "Content-Type": "application/json" },
       body: body && JSON.stringify(body),
       credentials: "omit",
+      ...(keepalive ? { keepalive: true } : {}),
       signal: controller.signal,
     });
     if (!r.ok) throw Error(String(r.status));
@@ -46,8 +52,25 @@ export function cloudMode() {
 }
 export async function connect() {
   try {
-    if (await cloudMode()) flush();
+    if (await cloudMode()) {
+      flush();
+      void batch().flush();
+    }
   } catch {}
+}
+let batchSender;
+function batch() {
+  return batchSender ??= createReceiptBatchClient({
+    outbox: createReceiptOutbox({
+      indexedDB: globalThis.indexedDB,
+      keyRange: globalThis.IDBKeyRange,
+      uuid: () => crypto.randomUUID(),
+      dbName: "mojisu-counted-starts:v2",
+    }),
+    uuid: () => crypto.randomUUID(),
+    online: () => navigator.onLine !== false,
+    transport: payload => request("rpc/mojisu_start_batch_v1", payload, true),
+  });
 }
 function session(item) {
   return request("rpc/start_game_play_v1", {
@@ -71,7 +94,11 @@ async function sendStored(key) {
     const item = JSON.parse(localStorage.getItem(key));
     if (!item) return;
     if (item.kind === "start") {
-      if (
+      if (item.batch === true) {
+        // A successful append is a durable local receipt, not a server ack.
+        // Never fall back to v1 just because a v2 reply was lost.
+        await batch().append(item.id, item.startedAt);
+      } else if (
         (await request("rpc/lab_record_play_start_v1", {
           p_play_id: item.id,
           p_game_slug: slug,
@@ -132,6 +159,9 @@ async function queue(item) {
   }
   try {
     if (!(await cloudMode())) {
+      // A transient catalog response must not erase an already-journaled
+      // v2 start. An explicitly paused listing just defers its delivery.
+      if (item.kind === "start" && item.batch === true) return "pending";
       localStorage.removeItem(key);
       return "local";
     }
@@ -146,7 +176,7 @@ export function beginRun(name) {
     submission: crypto.randomUUID(),
     name: name.trim().slice(0, 20),
   };
-  void queue({ kind: "start", ...run });
+  void queue({ kind: "start", ...run, batch: enrollMojisuBatch, startedAt: Date.now() });
   return run;
 }
 export function endRun(run, score, wave, outcome) {
@@ -163,4 +193,18 @@ export async function rankings(offset = 0, limit = 30) {
     p_limit: limit,
   });
 }
-addEventListener("online", connect);
+if (location.href.startsWith(canonical)) {
+  addEventListener("online", connect);
+  addEventListener("pagehide", () => {
+    if (active) void batch().flush(true);
+  });
+  addEventListener("pageshow", () => void connect());
+  document.addEventListener("visibilitychange", () => {
+    if (!active) return;
+    if (document.visibilityState === "hidden") void batch().flush(true);
+    else void connect();
+  });
+  // Read the local journal periodically only on the canonical game. An empty
+  // outbox performs no request, and IndexedDB leases coalesce competing tabs.
+  setInterval(() => { if (active) void batch().flush(); }, 5_000);
+}
