@@ -41,3 +41,32 @@ test('a receipt cannot confirm a start added after that request was formed', asy
     {status:'accepted', accepted_through:2}, 90_000, () => 0.5), true);
   assert.equal(meta.get('s').ack, 2);
 });
+
+test('a different tab closing after acceptance still waits one minute', async () => {
+  const rowState = {owner:'initial', producer:'producer-test', last:2, ack:0, leaseUntil:20_000, failures:0};
+  let persisted = rowState;
+  const ask = work => {
+    const req = {};
+    queueMicrotask(() => { req.result = work(); req.onsuccess(); });
+    return req;
+  };
+  const indexedDB = {open:()=>ask(()=>({transaction() {
+    const tx = {objectStore:()=>({
+      get:()=>ask(()=>structuredClone(persisted)),
+      put:value=>ask(()=>{persisted=structuredClone(value);}),
+      getAll:(minimum,count)=>ask(()=>[{seq:2}].filter(row=>row.seq>=minimum).slice(0,count)),
+    })};
+    setImmediate(()=>tx.oncomplete());
+    return tx;
+  }}))};
+  const context={indexedDB,keyRange:{lowerBound:n=>n}};
+  const a=createReceiptOutbox(context), b=createReceiptOutbox(context);
+  assert.equal(await a.settle({owner:'initial', rows:[{seq:1}]},
+    {status:'accepted', accepted_through:1}, 60_000, ()=>0.5), true);
+  assert.equal(await b.claim(60_001,true,'closing'), null);
+  assert.equal(await b.claim(119_999,true,'edge'), null);
+  const named=await b.claim(60_002,'named-result','named-result');
+  assert.equal(named.first, 2);
+  persisted.owner=null;persisted.leaseUntil=0;
+  assert.equal((await b.claim(120_000,true,'due')).first, 2);
+});
