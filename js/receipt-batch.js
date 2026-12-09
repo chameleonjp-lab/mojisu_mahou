@@ -78,9 +78,10 @@ export function createReceiptOutbox({indexedDB, keyRange, uuid, dbName='mojisu-c
           const partial=ack<sent.rows.at(-1).seq;
           if(progressed) s.lastAcceptedAt=now;
           s.ack=ack;
-          s.failures=progressed?0:s.failures+1;
-          // Even a named-result lookup must honor the server's wait before sending the suffix.
+          const previousFailures=s.partialWait===true?0:s.failures;
+          // Persist a hold older tabs also understand, without counting it as a failure.
           s.partialWait=partial&&progressed;
+          s.failures=progressed?(s.partialWait?1:0):previousFailures+1;
           s.due=complete?0:s.partialWait
             ?Math.max(now+minute,retryAt(now,0,data,random))
             :partial?retryAt(now,s.failures,data,random):now+minute;
@@ -90,8 +91,8 @@ export function createReceiptOutbox({indexedDB, keyRange, uuid, dbName='mojisu-c
           'receipt_conflict_or_day_before_rollout'].includes(data.reason)) {
           s.terminal=data.reason;await request(m.put(s,'s'));return false;
         }
-        s.partialWait=false;
-        s.failures++;s.due=retryAt(now,s.failures,data,random);
+        s.failures=(s.partialWait===true?0:s.failures)+1;
+        s.partialWait=false;s.due=retryAt(now,s.failures,data,random);
         await request(m.put(s,'s'));return false;
       });
     },

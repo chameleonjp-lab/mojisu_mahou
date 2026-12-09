@@ -92,7 +92,9 @@ test('progressing partial receipts reset failures but preserve the server wait a
   const accept=(sent,ack,now,seconds)=>a.settle(sent,{status:'accepted',accepted_through:ack,
     retry_after_seconds:seconds},now,()=>0.5);
   assert.equal(await accept({owner:'initial',rows:[{seq:1},{seq:2}]},1,60_000,90), true);
-  assert.equal(persisted.failures, 0);
+  // An installed older tab only checks failures and due.
+  assert.equal(persisted.failures, 1);
+  assert.equal(persisted.partialWait, true);
   assert.equal(persisted.due, 150_000);
   assert.equal(await b.claim(149_999,'named-result','named-too-early'), null);
   assert.equal(await b.claim(149_999,true,'closing-too-early'), null);
