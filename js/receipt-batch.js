@@ -56,7 +56,7 @@ export function createReceiptOutbox({indexedDB, keyRange, uuid, dbName='mojisu-c
       return tx(async(m,e)=>{
         const meta=await request(m.get('s'));
         if(!meta || meta.last<=meta.ack || meta.terminal || meta.leaseUntil>now ||
-            (meta.due>now && (!force || meta.failures>0))) return null;
+            (meta.due>now && (!force || meta.failures>0 || meta.partialWait === true))) return null;
         // A closing tab may send the first batch, not bypass a confirmed batch's cooldown.
         if(force!=='named-result' && Number.isSafeInteger(meta.lastAcceptedAt) && now<meta.lastAcceptedAt+minute) return null;
         const first=meta.ack+1;
@@ -78,14 +78,18 @@ export function createReceiptOutbox({indexedDB, keyRange, uuid, dbName='mojisu-c
           const partial=ack<sent.rows.at(-1).seq;
           if(progressed) s.lastAcceptedAt=now;
           s.ack=ack;
-          s.failures=partial?s.failures+1:0;
-          s.due=complete?0:partial?retryAt(now,s.failures,data,random):now+minute;
+          s.failures=progressed?0:s.failures+1;
+          s.partialWait=partial&&progressed;
+          s.due=complete?0:s.partialWait
+            ?Math.max(now+minute,retryAt(now,0,data,random))
+            :partial?retryAt(now,s.failures,data,random):now+minute;
           await request(m.put(s,'s'));return progressed;
         }
         if(data?.status==='invalid'&&['invalid_input','slot_conflict','receipt_conflict',
           'receipt_conflict_or_day_before_rollout'].includes(data.reason)) {
           s.terminal=data.reason;await request(m.put(s,'s'));return false;
         }
+        s.partialWait=false;
         s.failures++;s.due=retryAt(now,s.failures,data,random);
         await request(m.put(s,'s'));return false;
       });

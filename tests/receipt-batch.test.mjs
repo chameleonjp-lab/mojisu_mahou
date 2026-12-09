@@ -70,3 +70,39 @@ test('a different tab closing after acceptance still waits one minute', async ()
   persisted.owner=null;persisted.leaseUntil=0;
   assert.equal((await b.claim(120_000,true,'due')).first, 2);
 });
+
+test('progressing partial receipts reset failures but preserve the server wait across tabs', async () => {
+  let persisted = {owner:'initial',producer:'producer-test',last:10,ack:0,leaseUntil:0,failures:5};
+  const ask = work => {
+    const req = {};
+    queueMicrotask(() => { req.result = work(); req.onsuccess(); });
+    return req;
+  };
+  const indexedDB = {open:()=>ask(()=>({transaction() {
+    const tx = {objectStore:()=>({
+      get:()=>ask(()=>structuredClone(persisted)),
+      put:value=>ask(()=>{persisted=structuredClone(value);}),
+      getAll:(minimum,count)=>ask(()=>Array.from({length:11-minimum},(_,i)=>({seq:minimum+i})).slice(0,count)),
+    })};
+    setImmediate(()=>tx.oncomplete());
+    return tx;
+  }}))};
+  const options={indexedDB,keyRange:{lowerBound:n=>n}};
+  const a=createReceiptOutbox(options), b=createReceiptOutbox(options);
+  const accept=(sent,ack,now,seconds)=>a.settle(sent,{status:'accepted',accepted_through:ack,
+    retry_after_seconds:seconds},now,()=>0.5);
+  assert.equal(await accept({owner:'initial',rows:[{seq:1},{seq:2}]},1,60_000,90), true);
+  assert.equal(persisted.failures, 0);
+  assert.equal(persisted.due, 150_000);
+  assert.equal(await b.claim(149_999,'named-result','named-too-early'), null);
+  assert.equal(await b.claim(149_999,true,'closing-too-early'), null);
+  const second=await b.claim(150_000,true,'next');
+  assert.equal(second.first,2);
+  assert.equal(await accept(second,2,150_000,0), true);
+  assert.equal(persisted.due,210_000);
+  const stalled=await b.claim(210_000,false,'stall');
+  assert.equal(await accept(stalled,2,210_000,0), false);
+  assert.equal(persisted.due,240_000);
+  assert.equal(await b.claim(239_999,'named-result','stall-too-early'),null);
+  assert.equal((await b.claim(240_000,true,'after-stall')).first,3);
+});
