@@ -1,7 +1,7 @@
 // Cache only this game's versioned shell; leave API requests and other games alone.
 const root = new URL("./", self.location.href),
   prefix = "mojisu-mahou:" + root.pathname + ":",
-  cacheName = prefix + "20261208.1-mojisu-receipts";
+  cacheName = prefix + "20261210.1-mojisu-durable-receipts";
 const files = [
   "",
   "index.html",
@@ -16,6 +16,7 @@ const files = [
   "js/meanings.js",
   "js/lab.js",
   "js/receipt-batch.js",
+  "js/receipt-backup.js",
   "js/battle.mjs",
   "js/world.js",
   "js/battle-labels.js",

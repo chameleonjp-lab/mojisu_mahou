@@ -1,3 +1,4 @@
+import { makeReceiptBackup } from "./receipt-backup.js";
 import { createReceiptBatchClient, createReceiptOutbox } from "./receipt-batch.js";
 
 // Fresh starts are not enrolled until the scoped counting RPC and date readers
@@ -53,7 +54,7 @@ export function cloudMode() {
 export async function connect() {
   try {
     if (await cloudMode()) {
-      flush();
+      void flush();
       void batch().flush();
     }
   } catch {}
@@ -80,6 +81,17 @@ function session(item) {
     p_client_version: "mojisu-v1",
   });
 }
+let backup;
+function getBackup() {
+  return globalThis.indexedDB ? backup ??= makeReceiptBackup(globalThis.indexedDB, (a,b) => a === b) : null;
+}
+function lookupPrimary(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function validRecord(key, item) {
+  return item && (item.kind === "start" || item.kind === "result") &&
+    typeof item.id === "string" && key === prefix + item.kind + ":" + item.id;
+}
 function deliver(key) {
   if (!deliveries.has(key)) {
     deliveries.set(
@@ -90,9 +102,26 @@ function deliver(key) {
   return deliveries.get(key);
 }
 async function sendStored(key) {
+  let retained;
   try {
-    const item = JSON.parse(localStorage.getItem(key));
-    if (!item) return;
+    const primary = lookupPrimary(key), journal = getBackup();
+    const saved = await journal?.get(key).catch(() => null);
+    if (primary && saved && primary !== saved.job) return;
+    const raw = primary ?? saved?.job;
+    if (!raw) return;
+    const item = JSON.parse(raw);
+    if (!validRecord(key, item)) return;
+    if (item.kind === "result") {
+      const startKey = prefix + "start:" + item.id;
+      if (lookupPrimary(startKey) || await journal?.get(startKey)) {
+        if (!await deliver(startKey) && (lookupPrimary(startKey) || await journal?.get(startKey))) return;
+      }
+    }
+    if (saved) {
+      const owner = crypto.randomUUID();
+      if (!await journal.claim(key,raw,owner,Date.now())) return;
+      retained={journal,raw,owner};
+    }
     if (item.kind === "start") {
       if (item.batch === true) {
         // A successful append is a durable local receipt, not a server ack.
@@ -129,20 +158,34 @@ async function sendStored(key) {
       });
       if (!Array.isArray(receipt) || !receipt[0]?.accepted) return;
     }
-    localStorage.removeItem(key);
+    try { if (localStorage.getItem(key) === raw) localStorage.removeItem(key); } catch {}
+    if (saved) await journal.remove(key,raw);
     if (item.kind === "result") {
       dispatchEvent(new CustomEvent("mojisu-score-sent", { detail: item.id }));
     }
     return true;
   } catch {
     return false;
+  } finally {
+    // If this exact job was acknowledged and removed, defer is a no-op.
+    if (retained) await retained.journal.defer(key,retained.raw,retained.owner,Date.now()).catch(()=>{});
   }
 }
-function flush() {
+async function flushBackup() {
+  try {
+    const saved = await getBackup()?.pending();
+    const jobs = saved?.filter(x => x.key.startsWith(prefix)) ?? [];
+    const starts = jobs.filter(x => x.key.startsWith(prefix + "start:"));
+    await Promise.all(starts.map(x => deliver(x.key)));
+    await Promise.all(jobs.filter(x => x.key.startsWith(prefix + "result:")).map(x => deliver(x.key)));
+  } catch {}
+}
+async function flush() {
   try {
     for (const key of Object.keys(localStorage))
       if (key.startsWith(prefix)) void deliver(key);
   } catch {}
+  await flushBackup();
 }
 async function queue(item) {
   if (!location.href.startsWith(canonical)) return "local";
@@ -150,21 +193,22 @@ async function queue(item) {
   try {
     // A previously enabled game can save synchronously, even while a new
     // catalog check is pending or the user is about to close the tab.
-    const previouslyActive =
-      active ?? localStorage.getItem(lastActiveKey) === "true";
+    const previouslyActive = active ?? lookupPrimary(lastActiveKey) === "true";
     if (!previouslyActive && !(await cloudMode())) return "local";
-    localStorage.setItem(key, JSON.stringify(item));
+    const raw=JSON.stringify(item);
+    try {
+      const existing = localStorage.getItem(key);
+      if (existing !== null && existing !== raw) return "pending";
+      if (existing === null) localStorage.setItem(key, raw);
+      if (localStorage.getItem(key) !== raw) throw Error("Local journal not committed");
+    } catch {
+      if (!await getBackup()?.put(key, raw)) return "unavailable";
+    }
   } catch {
     return "unavailable";
   }
   try {
-    if (!(await cloudMode())) {
-      // A transient catalog response must not erase an already-journaled
-      // v2 start. An explicitly paused listing just defers its delivery.
-      if (item.kind === "start" && item.batch === true) return "pending";
-      localStorage.removeItem(key);
-      return "local";
-    }
+    if (!(await cloudMode())) return "pending";
     return (await deliver(key)) ? "sent" : "pending";
   } catch {
     return "pending";
@@ -206,5 +250,5 @@ if (location.href.startsWith(canonical)) {
   });
   // Read the local journal periodically only on the canonical game. An empty
   // outbox performs no request, and IndexedDB leases coalesce competing tabs.
-  setInterval(() => { if (active) void batch().flush(); }, 5_000);
+  setInterval(() => { if (active && navigator.onLine !== false) { void batch().flush(); void flushBackup(); } }, 5_000);
 }
