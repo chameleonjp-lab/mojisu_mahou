@@ -79,6 +79,7 @@ export function createReceiptOutbox({indexedDB, keyRange, uuid, dbName='mojisu-c
           if(progressed) s.lastAcceptedAt=now;
           s.ack=ack;
           s.failures=progressed?0:s.failures+1;
+          // Even a named-result lookup must honor the server's wait before sending the suffix.
           s.partialWait=partial&&progressed;
           s.due=complete?0:s.partialWait
             ?Math.max(now+minute,retryAt(now,0,data,random))

@@ -100,6 +100,9 @@ test('progressing partial receipts reset failures but preserve the server wait a
   assert.equal(second.first,2);
   assert.equal(await accept(second,2,150_000,0), true);
   assert.equal(persisted.due,210_000);
+  assert.equal(await accept({owner:'initial',rows:[{seq:3}]},3,155_000,0), false);
+  assert.equal(persisted.ack,2);
+  assert.equal(persisted.due,210_000);
   const stalled=await b.claim(210_000,false,'stall');
   assert.equal(await accept(stalled,2,210_000,0), false);
   assert.equal(persisted.due,240_000);
