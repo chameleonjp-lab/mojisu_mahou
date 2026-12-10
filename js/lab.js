@@ -191,10 +191,9 @@ async function queue(item) {
   if (!location.href.startsWith(canonical)) return "local";
   const key = prefix + item.kind + ":" + item.id;
   try {
-    // A previously enabled game can save synchronously, even while a new
-    // catalog check is pending or the user is about to close the tab.
-    const previouslyActive = active ?? lookupPrimary(lastActiveKey) === "true";
-    if (!previouslyActive && !(await cloudMode())) return "local";
+    // Registration gates delivery, not persistence. In a fresh browser the
+    // first catalog read can be offline, even though the game is registered.
+    if (active === false) return "local";
     const raw=JSON.stringify(item);
     try {
       const existing = localStorage.getItem(key);
@@ -244,9 +243,11 @@ if (location.href.startsWith(canonical)) {
   });
   addEventListener("pageshow", () => void connect());
   document.addEventListener("visibilitychange", () => {
-    if (!active) return;
-    if (document.visibilityState === "hidden") void batch().flush(true);
-    else void connect();
+    if (document.visibilityState === "hidden") {
+      if (active) void batch().flush(true);
+    } else if (active !== false) {
+      void connect();
+    }
   });
   // Read the local journal periodically only on the canonical game. An empty
   // outbox performs no request, and IndexedDB leases coalesce competing tabs.
