@@ -59,6 +59,35 @@ async function verify(retryAfter) {
     await a.waitForFunction(k=>!localStorage.getItem(k),key);
     await at(boundary+120000);await a.waitForTimeout(160);
     assert.equal(requests.length,2);
+    if (!retryAfter) {
+      // A returning player may have many older receipts. Keep catch-up bounded
+      // without letting a record on a longer backoff block the rest of the queue.
+      const fix=await a.evaluate(async ()=>{
+        const {makeReceiptBackup}=await import('./receipt-backup.js');
+        const j=makeReceiptBackup(indexedDB,(x,y)=>x===y);
+        const ids=Array.from({length:9},(_,i)=>'00000000-0000-4000-8000-'+String(i+1).padStart(12,'0'));
+        const parked='00000000-0000-4000-8000-000000000000';
+        for(const id of [parked,...ids]){
+          const key='mojisu-lab:v1:start:'+id;
+          const raw=JSON.stringify({kind:'start',id,name:'',batch:false,startedAt:Date.now()});
+          await j.put(key,raw);
+          if(id===parked){
+            await j.claim(key,raw,'parked',Date.now());
+            await j.defer(key,raw,'parked',Date.now(),120000);
+          }
+        }
+        return {parked,ids};
+      });
+      for (const total of [6,10,11]) {
+        await a.evaluate(()=>window.pump());
+        for(let i=0;i<60&&requests.length<total;i++)await new Promise(r=>setTimeout(r,25));
+        await a.waitForTimeout(120);
+        assert.equal(requests.length,total,'only four eligible starts may leave on each retry pass');
+      }
+      assert.deepEqual(requests.slice(2).map(r=>r.p_play_id).sort(),fix.ids);
+      assert.ok(!requests.some(r=>r.p_play_id===fix.parked),'future-due record must remain queued');
+      console.log(engine.name()+' backlog: 9 due starts drained as 4/4/1; future-due start retained.');
+    }
     assert.deepEqual(unexpected,[]);
     console.log(engine.name()+' '+boundary+' ms: open tabs retried the same primary start once at the backoff boundary; accepted receipt cleared; zero external traffic.');
   }finally{await ctx.close();}

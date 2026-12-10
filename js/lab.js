@@ -189,14 +189,27 @@ async function sendStored(key) {
     if (retained) await retained.journal.defer(key,retained.raw,retained.owner,Date.now(),retryAfter).catch(()=>{});
   }
 }
-async function flushBackup() {
-  try {
-    const saved = await getBackup()?.pending();
-    const jobs = saved?.filter(x => x.key.startsWith(prefix)) ?? [];
-    const starts = jobs.filter(x => x.key.startsWith(prefix + "start:"));
-    await Promise.all(starts.map(x => deliver(x.key)));
-    await Promise.all(jobs.filter(x => x.key.startsWith(prefix + "result:")).map(x => deliver(x.key)));
-  } catch {}
+let flushingBackup;
+function flushBackup() {
+  return flushingBackup ??= (async () => {
+    try {
+      const saved = await getBackup()?.pending() ?? [];
+      const startPrefix = prefix + "start:", resultPrefix = prefix + "result:";
+      const pendingStarts = new Set(saved.filter(row => row.key.startsWith(startPrefix)).map(row => row.key));
+      const now = Date.now();
+      const ready = saved.filter(row => !(row.due > now) && !(row.until > now));
+      // A due backlog must not burst into unbounded parallel HTTP requests.
+      // Skip entries still waiting instead of letting the first blocked row starve the rest.
+      const starts = ready.filter(row => row.key.startsWith(startPrefix)).slice(0,4);
+      await Promise.all(starts.map(row => deliver(row.key)));
+      const results = ready.filter(row => {
+        if (!row.key.startsWith(resultPrefix)) return false;
+        const startKey = startPrefix + row.key.slice(resultPrefix.length);
+        return !pendingStarts.has(startKey) && !lookupPrimary(startKey);
+      }).slice(0,2);
+      await Promise.all(results.map(row => deliver(row.key)));
+    } catch {}
+  })().finally(() => { flushingBackup = undefined; });
 }
 async function flush() {
   try {
