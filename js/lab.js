@@ -191,10 +191,9 @@ async function queue(item) {
   if (!location.href.startsWith(canonical)) return "local";
   const key = prefix + item.kind + ":" + item.id;
   try {
-    // A previously enabled game can save synchronously, even while a new
-    // catalog check is pending or the user is about to close the tab.
-    const previouslyActive = active ?? lookupPrimary(lastActiveKey) === "true";
-    if (!previouslyActive && !(await cloudMode())) return "local";
+    // Registration gates delivery, not persistence. In a fresh browser the
+    // first catalog read can be offline, even though the game is registered.
+    if (active === false) return "local";
     const raw=JSON.stringify(item);
     try {
       const existing = localStorage.getItem(key);
