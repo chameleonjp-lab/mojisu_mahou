@@ -75,12 +75,12 @@ async function until(check, message) {
 
     await page.close();
     catalogActive = true;
-    const restored = await context.newPage();
-    await restored.goto(official);
+    const [restored, second] = await Promise.all([context.newPage(), context.newPage()]);
+    await Promise.all([restored.goto(official), second.goto(official)]);
     await until(()=>calls.some(x=>x.name==="start_game_play_v1"),"named start delivered after reopen");
     await until(async ()=>(await pending(restored)).length===0,"accepted record removed");
-    await restored.reload();
-    await restored.locator("#name").waitFor();
+    await Promise.all([restored.reload(), second.reload()]);
+    await Promise.all([restored.locator("#name").waitFor(), second.locator("#name").waitFor()]);
     assert.deepEqual(await pending(restored),[],"no accepted records after reload");
     assert.deepEqual(calls.filter(x=>x.name==="lab_record_play_start_v1").map(x=>x.body.p_play_id),[start.id]);
     assert.deepEqual(calls.filter(x=>x.name==="start_game_play_v1").map(x=>[x.body.p_start_id,x.body.p_display_name]),[[start.id,"検証"]]);
