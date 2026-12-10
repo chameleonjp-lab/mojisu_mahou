@@ -105,12 +105,16 @@ async function sendStored(key) {
   let retained;
   try {
     const primary = lookupPrimary(key), journal = getBackup();
-    const saved = await journal?.get(key).catch(() => null);
+    let saved = await journal?.get(key).catch(() => null);
     if (primary && saved && primary !== saved.job) return;
     const raw = primary ?? saved?.job;
     if (!raw) return;
     const item = JSON.parse(raw);
     if (!validRecord(key, item)) return;
+    // Primary-only receipts from before this version must join the timed retries
+    // too. Promote the current bytes, then use the existing atomic claim.
+    if (!saved && primary && journal && lookupPrimary(key) === raw &&
+        await journal.put(key,raw).catch(() => false)) saved={job:raw};
     if (item.kind === "result") {
       const startKey = prefix + "start:" + item.id;
       if (lookupPrimary(startKey) || await journal?.get(startKey)) {

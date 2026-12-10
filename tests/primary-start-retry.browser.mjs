@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+const {chromium,webkit}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE||'playwright-core');
+const engine=process.argv.includes('webkit')?webkit:chromium;
+const origin='https://chameleonjp-lab.github.io', initial=Date.parse('2026-12-10T14:59:58Z');
+const sources=new Map(await Promise.all(['lab','receipt-backup','receipt-batch'].map(async x=>[x,await readFile(new URL('../js/'+x+'.js',import.meta.url),'utf8')])));
+const browser=await engine.launch(engine===webkit?{}:{args:['--no-sandbox'],...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
+const ctx=await browser.newContext({serviceWorkers:'block'});
+const requests=[],unexpected=[];
+let recovered=false;
+await ctx.route('**/*',route=>{
+  const req=route.request(),u=new URL(req.url());
+  const source=sources.get(u.pathname.split('/').at(-1)?.replace(/\.js$/,''));
+  if(u.origin===origin&&source)return route.fulfill({contentType:'text/javascript',body:source.replace(/https:\/\/[^" ]+\.supabase\.co\/rest\/v1\//g,origin+'/isolated/')});
+  if(u.origin===origin&&u.pathname==='/mojisu_mahou/')return route.fulfill({contentType:'text/html',body:'<script type="module">import * as game from "./lab.js";window.game=game;</script>'});
+  if(u.origin===origin&&u.pathname==='/isolated/games')return route.fulfill({json:[{game_slug:'mojisu_mahou'}]});
+  if(u.origin===origin&&u.pathname==='/isolated/rpc/lab_record_play_start_v1'){
+    requests.push(req.postDataJSON());
+    return route.fulfill({status:recovered?200:503,json:recovered});
+  }
+  unexpected.push(u.href);return route.abort();
+});
+await ctx.addInitScript(now=>{
+  window.testClock=now;Date.now=()=>window.testClock;
+  window.pump=null;
+  window.setInterval=(fn,delay)=>{if(delay===5000)window.pump=fn;return 1;};
+},initial);
+const open=async()=>{const p=await ctx.newPage();await p.goto(origin+'/mojisu_mahou/');await p.waitForFunction(()=>window.game&&window.pump);return p;};
+try{
+  const [a,b]=await Promise.all([open(),open()]);
+  const run=await a.evaluate(()=>game.beginRun(''));
+  const key='mojisu-lab:v1:start:'+run.id;
+  await a.waitForFunction(k=>localStorage.getItem(k),key);
+  for(let i=0;i<60&&!requests.length;i++)await new Promise(r=>setTimeout(r,25));
+  assert.equal(requests.length,1);
+  await a.waitForTimeout(180);
+  recovered=true;
+  const at=async dt=>await Promise.all([a,b].map(p=>p.evaluate(n=>{window.testClock=n;window.pump();},initial+dt)));
+  await at(29999);await a.waitForTimeout(160);
+  assert.equal(requests.length,1,'must wait through first backoff');
+  await at(30000);
+  for(let i=0;i<60&&requests.length<2;i++)await new Promise(r=>setTimeout(r,25));
+  assert.deepEqual(requests,[{p_play_id:run.id,p_game_slug:'mojisu_mahou'},{p_play_id:run.id,p_game_slug:'mojisu_mahou'}],'the open tabs must retry the same start once without a reload');
+  await a.waitForFunction(k=>!localStorage.getItem(k),key);
+  await at(120000);await a.waitForTimeout(160);
+  assert.equal(requests.length,2);
+  assert.deepEqual(unexpected,[]);
+  console.log('Open tabs retried the same primary start once at the backoff boundary; accepted receipt cleared; zero external traffic.');
+}finally{await browser.close();}
