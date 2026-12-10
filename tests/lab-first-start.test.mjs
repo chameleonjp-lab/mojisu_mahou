@@ -15,7 +15,8 @@ function clientFixture() {
   globalThis.localStorage=disk;
   globalThis.addEventListener=()=>{};
   globalThis.setInterval=()=>{};
-  globalThis.document={addEventListener(){}};
+  const documentEvents=new Map();
+  globalThis.document={visibilityState:'visible',addEventListener:(type,fn)=>documentEvents.set(type,fn)};
   globalThis.dispatchEvent=event=>finished.push(event.detail);
   globalThis.fetch=async (url,options)=>{
     const key=new URL(url).pathname.split('/').at(-1), body=JSON.parse(options.body??'null');
@@ -30,7 +31,7 @@ function clientFixture() {
     if(key==='submit_score_idempotent_v1')return Response.json([{accepted:true}]);
     throw new Error('unexpected isolated route '+key);
   };
-  return {disk,calls,finished,setCatalog:x=>catalog=x};
+  return {disk,calls,finished,returnToTab:()=>documentEvents.get('visibilitychange')(),setCatalog:x=>catalog=x};
 }
 const load=()=>import('../js/lab.js?test='+crypto.randomUUID());
 const tick=()=>new Promise(r=>setImmediate(r));
@@ -66,4 +67,16 @@ test('a confirmed inactive catalog cannot submit a start or score',async()=>{
   const lab=await load();await lab.connect();
   const run=lab.beginRun('検証');assert.equal(await lab.endRun(run,90,1,'clear'),'local');
   assert.deepEqual(calls.map(r=>r.key),['games']);
+});
+
+test('returning to the existing tab retries the initial catalog failure',async()=>{
+  const {disk,calls,setCatalog,returnToTab}=clientFixture();
+  const lab=await load();
+  const start=lab.beginRun('');
+  await until(()=>calls.some(r=>r.key==='games'));
+  await tick();
+  setCatalog('active');
+  returnToTab();
+  await until(()=>calls.some(r=>r.key==='lab_record_play_start_v1'&&r.body.p_play_id===start.id));
+  await until(()=>disk[prefix+'start:'+start.id]===undefined);
 });
