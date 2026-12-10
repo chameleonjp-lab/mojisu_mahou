@@ -243,9 +243,11 @@ if (location.href.startsWith(canonical)) {
   });
   addEventListener("pageshow", () => void connect());
   document.addEventListener("visibilitychange", () => {
-    if (!active) return;
-    if (document.visibilityState === "hidden") void batch().flush(true);
-    else void connect();
+    if (document.visibilityState === "hidden") {
+      if (active) void batch().flush(true);
+    } else if (active !== false) {
+      void connect();
+    }
   });
   // Read the local journal periodically only on the canonical game. An empty
   // outbox performs no request, and IndexedDB leases coalesce competing tabs.
