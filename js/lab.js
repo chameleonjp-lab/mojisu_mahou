@@ -26,7 +26,15 @@ async function request(path, body, keepalive = false) {
       ...(keepalive ? { keepalive: true } : {}),
       signal: controller.signal,
     });
-    if (!r.ok) throw Error(String(r.status));
+    if (!r.ok) {
+      const error = Error(String(r.status));
+      if ([429, 503].includes(r.status)) {
+        const header = r.headers?.get("retry-after")?.trim() ?? "";
+        const ms = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
+        if (Number.isFinite(ms)) error.retryAfter = Math.max(0, Math.min(3_600_000, ms));
+      }
+      throw error;
+    }
     return await r.json();
   } finally {
     clearTimeout(timeout);
@@ -102,7 +110,7 @@ function deliver(key) {
   return deliveries.get(key);
 }
 async function sendStored(key) {
-  let retained;
+  let retained, retryAfter = 0;
   try {
     const primary = lookupPrimary(key), journal = getBackup();
     let saved = await journal?.get(key).catch(() => null);
@@ -113,8 +121,13 @@ async function sendStored(key) {
     if (!validRecord(key, item)) return;
     // Primary-only receipts from before this version must join the timed retries
     // too. Promote the current bytes, then use the existing atomic claim.
-    if (!saved && primary && journal && lookupPrimary(key) === raw &&
-        await journal.put(key,raw).catch(() => false)) saved={job:raw};
+    if (!saved && primary && journal) {
+      if (lookupPrimary(key) !== raw) return;
+      try {
+        if (!await journal.put(key,raw)) return; // Another tab holds different bytes for this key.
+        saved = { job: raw };
+      } catch { /* IndexedDB unavailable: retain the primary-only legacy behavior. */ }
+    }
     if (item.kind === "result") {
       const startKey = prefix + "start:" + item.id;
       if (lookupPrimary(startKey) || await journal?.get(startKey)) {
@@ -168,11 +181,12 @@ async function sendStored(key) {
       dispatchEvent(new CustomEvent("mojisu-score-sent", { detail: item.id }));
     }
     return true;
-  } catch {
+  } catch (error) {
+    retryAfter = error?.retryAfter ?? 0;
     return false;
   } finally {
     // If this exact job was acknowledged and removed, defer is a no-op.
-    if (retained) await retained.journal.defer(key,retained.raw,retained.owner,Date.now()).catch(()=>{});
+    if (retained) await retained.journal.defer(key,retained.raw,retained.owner,Date.now(),retryAfter).catch(()=>{});
   }
 }
 async function flushBackup() {
