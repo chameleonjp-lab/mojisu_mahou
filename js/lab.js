@@ -6,7 +6,10 @@ import { createReceiptBatchClient, createReceiptOutbox } from "./receipt-batch.j
 const enrollMojisuBatch = false;
 export const slug = "mojisu_mahou",
   canonical = "https://chameleonjp-lab.github.io/mojisu_mahou/",
-  rankingUrl = "https://chameleonjp-lab.github.io/chameleonjp_lab/ranking.html?game=" + slug;
+  rankingUrl = (globalThis.location?.origin === "https://chameleonjp.com" ? "https://chameleonjp.com/chameleonjp_lab/ranking.html?game=" : "https://chameleonjp-lab.github.io/chameleonjp_lab/ranking.html?game=") + slug;
+function isOfficialPage() {
+  return location.href.startsWith(canonical) || location.href.startsWith("https://chameleonjp.com/mojisu_mahou/");
+}
 const host = "https://mlpnjgezrnhdxsxolyzj.supabase.co/rest/v1/",
   apikey = "sb_publishable_drzcy0v97knU6FgjqSgBHw_0A9XPdFM";
 const prefix = "mojisu-lab:v1:",
@@ -42,7 +45,7 @@ async function request(path, body, keepalive = false) {
   }
 }
 export function cloudMode() {
-  if (!location.href.startsWith(canonical)) return Promise.resolve(false);
+  if (!isOfficialPage()) return Promise.resolve(false);
   if (!checking)
     checking = request(
       "games?select=game_slug&is_active=eq.true&game_slug=eq." + slug,
@@ -267,7 +270,7 @@ function preserveCapturedStarts() {
   })().finally(() => { preserving = undefined; });
 }
 async function queue(item) {
-  if (!location.href.startsWith(canonical) || active === false) return "local";
+  if (!isOfficialPage() || active === false) return "local";
   const key = prefix + item.kind + ":" + item.id, raw = JSON.stringify(item);
   // Keep an exact copy in this tab while both browser stores are unavailable.
   if (item.kind === "start" && !capturedStarts.has(key)) capturedStarts.set(key, raw);
@@ -304,7 +307,7 @@ export async function rankings(offset = 0, limit = 30) {
     p_limit: limit,
   });
 }
-if (location.href.startsWith(canonical)) {
+if (isOfficialPage()) {
   addEventListener("online", connect);
   addEventListener("pagehide", () => {
     void preserveCapturedStarts();
