@@ -15,11 +15,14 @@ try{
   const calls=[],unexpected=[];
   await ctx.addInitScript(at=>{
     window.stamp=at; Date.now=()=>window.stamp;
-    if(location.search!=='?refuse')return;
+    if(!['?refuse','?stall'].includes(location.search))return;
     const set=Storage.prototype.setItem;
     window.allowStore=false;
     Storage.prototype.setItem=function(...args){if(!window.allowStore)throw Error('fixture quota');return set.apply(this,args)};
-    Object.defineProperty(window,'indexedDB',{get(){throw Error('fixture IndexedDB denied')}});
+    Object.defineProperty(window,'indexedDB',{get(){
+      if(location.search==='?stall')return {open(){window.openedStalled=true;return {}}};
+      throw Error('fixture IndexedDB denied');
+    }});
   },at);
   await ctx.route('**/*',r=>{
     const req=r.request(),u=new URL(req.url()),name=u.pathname.split('/').at(-1);
@@ -33,10 +36,15 @@ try{
     unexpected.push(u.href);return r.abort();
   });
   const open=async query=>{const p=await ctx.newPage();await p.goto(origin+'/mojisu_mahou/'+query);await p.waitForFunction(()=>window.game);return p};
-  const p=await open('?refuse');
+  const p=await open(process.argv.includes('stalled')?'?stall':'?refuse');
   const run=await p.evaluate(()=>game.beginRun(''));
   const key='mojisu-lab:v1:start:'+run.id;
   assert.equal(await p.evaluate(k=>localStorage.getItem(k),key),null);
+  if(process.argv.includes('stalled')){
+    await p.waitForFunction(()=>window.openedStalled);
+    await p.evaluate(()=>{window.pendingConnect=game.connect();});
+    await p.waitForTimeout(50);
+  }
   await p.evaluate(at=>{window.stamp=at+5000;window.allowStore=true;window.dispatchEvent(new PageTransitionEvent('pagehide'))},at);
   const saved=await p.evaluate(k=>localStorage.getItem(k),key);
   assert.ok(saved,'first recovered storage must protect the original anonymous start before close');
