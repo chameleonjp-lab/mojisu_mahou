@@ -11,7 +11,8 @@ const host = "https://mlpnjgezrnhdxsxolyzj.supabase.co/rest/v1/",
   apikey = "sb_publishable_drzcy0v97knU6FgjqSgBHw_0A9XPdFM";
 const prefix = "mojisu-lab:v1:",
   lastActiveKey = "mojisu-last-active",
-  deliveries = new Map();
+  deliveries = new Map(),
+  capturedStarts = new Map();
 let active = null,
   checking = null;
 async function request(path, body, keepalive = false) {
@@ -61,6 +62,8 @@ export function cloudMode() {
 }
 export async function connect() {
   try {
+    await preserveCapturedStarts();
+    if (navigator.onLine === false) return;
     if (await cloudMode()) {
       void flushBackup();
       void batch().flush();
@@ -91,7 +94,8 @@ function session(item) {
 }
 let backup;
 function getBackup() {
-  return globalThis.indexedDB ? backup ??= makeReceiptBackup(globalThis.indexedDB, (a,b) => a === b) : null;
+  try { return globalThis.indexedDB ? backup ??= makeReceiptBackup(globalThis.indexedDB, (a,b) => a === b) : null; }
+  catch { return null; }
 }
 function lookupPrimary(key) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -130,6 +134,7 @@ async function sendStored(key) {
     }
     if (item.kind === "result") {
       const startKey = prefix + "start:" + item.id;
+      if (capturedStarts.has(startKey)) return;
       if (lookupPrimary(startKey) || await journal?.get(startKey)) {
         if (!await deliver(startKey) && (lookupPrimary(startKey) || await journal?.get(startKey))) return;
       }
@@ -227,25 +232,48 @@ function flushBackup() {
     } catch {}
   })().finally(() => { flushingBackup = undefined; });
 }
-async function queue(item) {
-  if (!location.href.startsWith(canonical)) return "local";
-  const key = prefix + item.kind + ":" + item.id;
+function storePrimary(key, raw) {
   try {
-    // Registration gates delivery, not persistence. In a fresh browser the
-    // first catalog read can be offline, even though the game is registered.
-    if (active === false) return "local";
-    const raw=JSON.stringify(item);
-    try {
-      const existing = localStorage.getItem(key);
-      if (existing !== null && existing !== raw) return "pending";
-      if (existing === null) localStorage.setItem(key, raw);
-      if (localStorage.getItem(key) !== raw) throw Error("Local journal not committed");
-    } catch {
-      if (!await getBackup()?.put(key, raw)) return "unavailable";
+    const existing = localStorage.getItem(key);
+    if (existing !== null && existing !== raw) return "conflict";
+    if (existing === null) localStorage.setItem(key, raw);
+    if (localStorage.getItem(key) !== raw) throw Error("Local journal not committed");
+    return "saved";
+  } catch { return "unavailable"; }
+}
+async function storeJob(key, raw) {
+  const primary = storePrimary(key, raw);
+  if (primary !== "unavailable") return primary;
+  try { return await getBackup()?.put(key, raw) ? "saved" : "unavailable"; }
+  catch { return "unavailable"; }
+}
+let preserving;
+function preserveCapturedStarts() {
+  if (active === false || !capturedStarts.size) return;
+  // Before pagehide returns, try the synchronous store even if a previous
+  // IndexedDB open is still pending; the remaining tab cannot be assumed alive.
+  for (const [key, raw] of capturedStarts) {
+    if (storePrimary(key, raw) === "saved" && capturedStarts.get(key) === raw) {
+      capturedStarts.delete(key);
     }
-  } catch {
-    return "unavailable";
   }
+  if (!capturedStarts.size) return;
+  return preserving ??= (async () => {
+    for (const [key, raw] of capturedStarts) {
+      if (await storeJob(key, raw) === "saved" && capturedStarts.get(key) === raw) {
+        capturedStarts.delete(key);
+      }
+    }
+  })().finally(() => { preserving = undefined; });
+}
+async function queue(item) {
+  if (!location.href.startsWith(canonical) || active === false) return "local";
+  const key = prefix + item.kind + ":" + item.id, raw = JSON.stringify(item);
+  // Keep an exact copy in this tab while both browser stores are unavailable.
+  if (item.kind === "start" && !capturedStarts.has(key)) capturedStarts.set(key, raw);
+  const stored = await storeJob(key, raw);
+  if (stored !== "saved") return stored === "conflict" ? "pending" : "unavailable";
+  if (capturedStarts.get(key) === raw) capturedStarts.delete(key);
   try {
     if (!(await cloudMode())) return "pending";
     return (await deliver(key)) ? "sent" : "pending";
@@ -279,11 +307,13 @@ export async function rankings(offset = 0, limit = 30) {
 if (location.href.startsWith(canonical)) {
   addEventListener("online", connect);
   addEventListener("pagehide", () => {
+    void preserveCapturedStarts();
     if (active) void batch().flush(true);
   });
   addEventListener("pageshow", () => void connect());
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
+      void preserveCapturedStarts();
       if (active) void batch().flush(true);
     } else if (active !== false) {
       void connect();
@@ -291,7 +321,9 @@ if (location.href.startsWith(canonical)) {
   });
   // Read the local journal periodically only on the canonical game. An empty
   // outbox performs no request, and IndexedDB leases coalesce competing tabs.
-  setInterval(() => {
+  setInterval(async () => {
+    if (capturedStarts.size && active === null && navigator.onLine !== false) return connect();
+    await preserveCapturedStarts();
     if (active && navigator.onLine !== false) {
       void batch().flush();
       return flushBackup();
