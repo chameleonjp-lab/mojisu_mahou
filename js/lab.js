@@ -215,7 +215,9 @@ function flushBackup() {
       // A due backlog must not burst into unbounded parallel HTTP requests.
       // Skip entries still waiting instead of letting the first blocked row starve the rest.
       const starts = ready.filter(row => row.key.startsWith(startPrefix)).slice(0,4);
-      await Promise.all(starts.map(row => deliver(row.key)));
+      await Promise.all(starts.map(async row => {
+        if (await deliver(row.key)) pendingStarts.delete(row.key);
+      }));
       const results = ready.filter(row => {
         if (!row.key.startsWith(resultPrefix)) return false;
         const startKey = startPrefix + row.key.slice(resultPrefix.length);
