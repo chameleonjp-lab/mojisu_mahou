@@ -26,7 +26,15 @@ async function request(path, body, keepalive = false) {
       ...(keepalive ? { keepalive: true } : {}),
       signal: controller.signal,
     });
-    if (!r.ok) throw Error(String(r.status));
+    if (!r.ok) {
+      const error = Error(String(r.status));
+      if ([429, 503].includes(r.status)) {
+        const header = r.headers?.get("retry-after")?.trim() ?? "";
+        const ms = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
+        if (Number.isFinite(ms)) error.retryAfter = Math.max(0, Math.min(3_600_000, ms));
+      }
+      throw error;
+    }
     return await r.json();
   } finally {
     clearTimeout(timeout);
@@ -54,7 +62,7 @@ export function cloudMode() {
 export async function connect() {
   try {
     if (await cloudMode()) {
-      void flush();
+      void flushBackup();
       void batch().flush();
     }
   } catch {}
@@ -102,15 +110,24 @@ function deliver(key) {
   return deliveries.get(key);
 }
 async function sendStored(key) {
-  let retained;
+  let retained, retryAfter = 0;
   try {
     const primary = lookupPrimary(key), journal = getBackup();
-    const saved = await journal?.get(key).catch(() => null);
+    let saved = await journal?.get(key).catch(() => null);
     if (primary && saved && primary !== saved.job) return;
     const raw = primary ?? saved?.job;
     if (!raw) return;
     const item = JSON.parse(raw);
     if (!validRecord(key, item)) return;
+    // Primary-only receipts from before this version must join the timed retries
+    // too. Promote the current bytes, then use the existing atomic claim.
+    if (!saved && primary && journal) {
+      if (lookupPrimary(key) !== raw) return;
+      try {
+        if (!await journal.put(key,raw)) return; // Another tab holds different bytes for this key.
+        saved = { job: raw };
+      } catch { /* IndexedDB unavailable: retain the primary-only legacy behavior. */ }
+    }
     if (item.kind === "result") {
       const startKey = prefix + "start:" + item.id;
       if (lookupPrimary(startKey) || await journal?.get(startKey)) {
@@ -164,28 +181,51 @@ async function sendStored(key) {
       dispatchEvent(new CustomEvent("mojisu-score-sent", { detail: item.id }));
     }
     return true;
-  } catch {
+  } catch (error) {
+    retryAfter = error?.retryAfter ?? 0;
     return false;
   } finally {
     // If this exact job was acknowledged and removed, defer is a no-op.
-    if (retained) await retained.journal.defer(key,retained.raw,retained.owner,Date.now()).catch(()=>{});
+    if (retained) await retained.journal.defer(key,retained.raw,retained.owner,Date.now(),retryAfter).catch(()=>{});
   }
 }
-async function flushBackup() {
-  try {
-    const saved = await getBackup()?.pending();
-    const jobs = saved?.filter(x => x.key.startsWith(prefix)) ?? [];
-    const starts = jobs.filter(x => x.key.startsWith(prefix + "start:"));
-    await Promise.all(starts.map(x => deliver(x.key)));
-    await Promise.all(jobs.filter(x => x.key.startsWith(prefix + "result:")).map(x => deliver(x.key)));
-  } catch {}
-}
-async function flush() {
-  try {
-    for (const key of Object.keys(localStorage))
-      if (key.startsWith(prefix)) void deliver(key);
-  } catch {}
-  await flushBackup();
+let flushingBackup;
+function flushBackup() {
+  return flushingBackup ??= (async () => {
+    try {
+      const journal = getBackup();
+      const saved = journal ? await journal.pending().catch(() => []) : [];
+      const rows = new Map(saved.map(row => [row.key, row]));
+      // The old LocalStorage queue uses the same recovery budget as IndexedDB.
+      // Do not start delivery while enumerating or lose a duplicate's saved deadline.
+      try {
+        for (const key of Object.keys(localStorage)) {
+          if (!key.startsWith(prefix) || rows.has(key)) continue;
+          const job = localStorage.getItem(key);
+          if (job) rows.set(key, {key, job});
+        }
+      } catch {}
+      const startPrefix = prefix + "start:", resultPrefix = prefix + "result:";
+      const pendingStarts = new Set([...rows.keys()].filter(key => key.startsWith(startPrefix)));
+      const now = Date.now();
+      const ready = [...rows.values()].filter(row => {
+        if (row.due > now || row.until > now) return false;
+        try { return validRecord(row.key, JSON.parse(row.job)); } catch { return false; }
+      });
+      // A due backlog must not burst into unbounded parallel HTTP requests.
+      // Skip entries still waiting instead of letting the first blocked row starve the rest.
+      const starts = ready.filter(row => row.key.startsWith(startPrefix)).slice(0,4);
+      await Promise.all(starts.map(async row => {
+        if (await deliver(row.key)) pendingStarts.delete(row.key);
+      }));
+      const results = ready.filter(row => {
+        if (!row.key.startsWith(resultPrefix)) return false;
+        const startKey = startPrefix + row.key.slice(resultPrefix.length);
+        return !pendingStarts.has(startKey) && !lookupPrimary(startKey);
+      }).slice(0,2);
+      await Promise.all(results.map(row => deliver(row.key)));
+    } catch {}
+  })().finally(() => { flushingBackup = undefined; });
 }
 async function queue(item) {
   if (!location.href.startsWith(canonical)) return "local";
@@ -251,5 +291,10 @@ if (location.href.startsWith(canonical)) {
   });
   // Read the local journal periodically only on the canonical game. An empty
   // outbox performs no request, and IndexedDB leases coalesce competing tabs.
-  setInterval(() => { if (active && navigator.onLine !== false) { void batch().flush(); void flushBackup(); } }, 5_000);
+  setInterval(() => {
+    if (active && navigator.onLine !== false) {
+      void batch().flush();
+      return flushBackup();
+    }
+  }, 5_000);
 }

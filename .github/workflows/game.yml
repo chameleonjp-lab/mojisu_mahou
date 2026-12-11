@@ -40,7 +40,9 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run test:browser -- ${{ matrix.engine }}
       - name: Verify a real battle start survives a catalog outage
-        run: node tests/start-ui.cjs ${{ matrix.engine }}
+        run: |
+          node tests/start-ui.cjs ${{ matrix.engine }}
+          node tests/primary-start-retry.browser.mjs ${{ matrix.engine }}
       - if: matrix.engine == 'chromium'
         run: node tests/online.cjs
   package:

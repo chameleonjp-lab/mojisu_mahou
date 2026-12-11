@@ -67,12 +67,12 @@ export function makeReceiptBackup(dbFactory, matches, dbName = "mojisu-lab:rescu
         return true;
       }) ?? false;
     },
-    async defer(key, job, owner, now) {
+    async defer(key, job, owner, now, retryAfter = 0) {
       await tx("readwrite", async store => {
         const old = await readRequest(store.get(key));
         if (!old || old.owner !== owner || !matches(old.job, job)) return;
         const failures = Math.min(6, (old.failures || 0) + 1);
-        const due = now + Math.min(900_000, 15_000 * 2 ** failures);
+        const due = now + Math.max(Math.min(900_000, 15_000 * 2 ** failures), retryAfter);
         await readRequest(store.put({ ...old, owner: null, until: 0, failures, due }));
       });
     },

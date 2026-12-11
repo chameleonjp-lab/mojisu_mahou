@@ -77,6 +77,11 @@ const assert = require("node:assert/strict");
       });
     }
     await ctx.route("**/*", mock);
+    const windowStartedAt = Date.now();
+    await ctx.addInitScript(now => {
+      window.fixtureRetryNow = now;
+      Date.now = () => window.fixtureRetryNow;
+    }, windowStartedAt);
     const p = await ctx.newPage();
     await p.goto(base);
     const receipt = await p.evaluate(async () => {
@@ -88,6 +93,22 @@ const assert = require("node:assert/strict");
     });
     assert.equal(receipt, "pending");
     await p.reload();
+    const resultDue = await p.evaluate(async () => {
+      const key = Object.keys(localStorage).find(k => k.startsWith("mojisu-lab:v1:result:"));
+      const { makeReceiptBackup } = await import("./js/receipt-backup.js");
+      return (await makeReceiptBackup(indexedDB,(a,b) => a === b).get(key))?.due;
+    });
+    assert.equal(resultDue, windowStartedAt + 30000, "reload preserves the failed result's durable cooldown");
+    await p.evaluate(async due => {
+      window.fixtureRetryNow = due - 1;
+      await (await import("./js/lab.js")).connect();
+    }, resultDue);
+    await p.waitForTimeout(150);
+    assert.equal(calls.filter(x => x.op === "submit_score_idempotent_v1").length,1);
+    await p.evaluate(async due => {
+      window.fixtureRetryNow = due;
+      await (await import("./js/lab.js")).connect();
+    }, resultDue);
     await p.waitForFunction(
       () =>
         !Object.keys(localStorage).some((k) => k.startsWith("mojisu-lab:v1:")),

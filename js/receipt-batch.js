@@ -117,7 +117,13 @@ export function createReceiptBatchClient({outbox,transport,uuid,now=Date.now,onl
           p_producer_id:sent.producer,p_from:sent.first,
           p_play_ids:sent.rows.map(x=>x.id),p_play_days:sent.rows.map(x=>x.day)
         });
-      } catch { reply={status:'retry'}; }
+      } catch (error) {
+        const wait = error?.retryAfter;
+        reply = {
+          status:'retry',
+          ...(Number.isFinite(wait) && wait > 0 ? {retry_after_seconds:Math.min(3_600_000,wait)/1000} : {}),
+        };
+      }
       return outbox.settle(sent,reply,now(),random);
     })().catch(error=>{onError(error);return false;}).finally(()=>{active=undefined;});
     return active;
