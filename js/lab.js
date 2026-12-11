@@ -232,21 +232,32 @@ function flushBackup() {
     } catch {}
   })().finally(() => { flushingBackup = undefined; });
 }
-async function storeJob(key, raw) {
+function storePrimary(key, raw) {
   try {
     const existing = localStorage.getItem(key);
     if (existing !== null && existing !== raw) return "conflict";
     if (existing === null) localStorage.setItem(key, raw);
     if (localStorage.getItem(key) !== raw) throw Error("Local journal not committed");
     return "saved";
-  } catch {
-    try { return await getBackup()?.put(key, raw) ? "saved" : "unavailable"; }
-    catch { return "unavailable"; }
-  }
+  } catch { return "unavailable"; }
+}
+async function storeJob(key, raw) {
+  const primary = storePrimary(key, raw);
+  if (primary !== "unavailable") return primary;
+  try { return await getBackup()?.put(key, raw) ? "saved" : "unavailable"; }
+  catch { return "unavailable"; }
 }
 let preserving;
 function preserveCapturedStarts() {
   if (active === false || !capturedStarts.size) return;
+  // Before pagehide returns, try the synchronous store even if a previous
+  // IndexedDB open is still pending; the remaining tab cannot be assumed alive.
+  for (const [key, raw] of capturedStarts) {
+    if (storePrimary(key, raw) === "saved" && capturedStarts.get(key) === raw) {
+      capturedStarts.delete(key);
+    }
+  }
+  if (!capturedStarts.size) return;
   return preserving ??= (async () => {
     for (const [key, raw] of capturedStarts) {
       if (await storeJob(key, raw) === "saved" && capturedStarts.get(key) === raw) {
