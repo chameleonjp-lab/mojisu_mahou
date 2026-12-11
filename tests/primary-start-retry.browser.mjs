@@ -51,10 +51,15 @@ async function verify(retryAfter, {blockedStorage = false} = {}) {
       await new Promise(r=>setTimeout(r,25));
     }
     assert.equal(saved?.due,initial+boundary);
-    assert.equal(JSON.parse(saved.job).startedAt,initial);
+    const original=JSON.parse(saved.job);
+    assert.equal(original.startedAt,initial);
+    assert.equal(original.id,run.id);
+    assert.equal(original.batch,false,'legacy start must not change delivery route');
     if(blockedStorage){
       await Promise.all([a.close(),b.close()]);
       [a,b]=await Promise.all([open(),open()]);
+      assert.equal(await a.evaluate(k=>localStorage.getItem(k),key),null);
+      assert.deepEqual(await persisted(),saved,'same original bytes and due date must survive a fresh tab');
     }
     recovered=true;
     const at=async dt=>await Promise.all([a,b].map(p=>p.evaluate(n=>{window.testClock=n;window.pump();},initial+dt)));
