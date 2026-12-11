@@ -74,6 +74,26 @@ async function until(check, message) {
     assert.deepEqual(calls.filter(x=>x.name!=="games"),[],"no uploads during an outage");
 
     await page.close();
+
+    const guest = await context.newPage();
+    await guest.goto(official);
+    await guest.locator("#name").fill("");
+    const guestAct = action => guest.locator('[data-do="'+action+'"]').first().click();
+    await guestAct("choose");
+    await guestAct("phrase:5");
+    await guestAct("confirm");
+    await guestAct("seal");
+    assert.deepEqual((await pending(guest)).map(x=>x.id),[start.id],"guest setup keeps only the original named receipt");
+    await guestAct("start");
+    await guest.locator("#pause").waitFor({state:"visible"});
+    const offlineBoth = await until(async () => (await pending(guest)).length === 2 && pending(guest),"one named and one guest start");
+    const anon = offlineBoth.find(x=>x.id!==start.id);
+    assert.ok(anon);
+    assert.equal(anon.kind,"start");
+    assert.equal(anon.name,"");
+    assert.equal(anon.batch,false);
+    assert.deepEqual(calls.filter(x=>x.name!=="games"),[],"the second start also stays local");
+    await guest.close();
     catalogActive = true;
     const [restored, second] = await Promise.all([context.newPage(), context.newPage()]);
     await Promise.all([restored.goto(official), second.goto(official)]);
@@ -82,10 +102,10 @@ async function until(check, message) {
     await Promise.all([restored.reload(), second.reload()]);
     await Promise.all([restored.locator("#name").waitFor(), second.locator("#name").waitFor()]);
     assert.deepEqual(await pending(restored),[],"no accepted records after reload");
-    assert.deepEqual(calls.filter(x=>x.name==="lab_record_play_start_v1").map(x=>x.body.p_play_id),[start.id]);
+    assert.deepEqual(calls.filter(x=>x.name==="lab_record_play_start_v1").map(x=>x.body.p_play_id).sort(),[start.id,anon.id].sort());
     assert.deepEqual(calls.filter(x=>x.name==="start_game_play_v1").map(x=>[x.body.p_start_id,x.body.p_display_name]),[[start.id,"検証"]]);
     assert.deepEqual(calls.filter(x=>!["games","lab_record_play_start_v1","start_game_play_v1"].includes(x.name)),[]);
-    console.log(engine + ": no start before battle, original named start recovered exactly once via IndexedDB");
+    console.log(engine + ": no start before either battle, named and anonymous starts each recovered once via IndexedDB");
   } finally {
     await browser.close();
   }
