@@ -3,17 +3,18 @@ import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE||'playwright-core');
 const engine=process.argv.includes('webkit')?webkit:chromium;
-const origin='https://chameleonjp-lab.github.io', initial=Date.parse('2026-12-10T14:59:58Z');
+const origin='https://mojisu-fixture.test', initial=Date.parse('2026-12-10T14:59:58Z');
 const sources=new Map(await Promise.all(['lab','receipt-backup','receipt-batch'].map(async x=>[x,await readFile(new URL('../js/'+x+'.js',import.meta.url),'utf8')])));
+const isolateSource=source=>{const body=source.replaceAll('https://chameleonjp-lab.github.io',origin).replace(/https:\/\/[^" ]+\.supabase\.co\/rest\/v1\//g,origin+'/isolated/');assert.ok(!body.includes('.supabase.co'),'fixture must never embed the production endpoint');return body;};
 const browser=await engine.launch(engine===webkit?{}:{args:['--no-sandbox'],...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
-async function verify(retryAfter) {
+async function verify(retryAfter, {blockedStorage = false} = {}) {
   const ctx=await browser.newContext({serviceWorkers:'block'});
   const requests=[],unexpected=[];
   let recovered=false;
   await ctx.route('**/*',route=>{
     const req=route.request(),u=new URL(req.url());
     const source=sources.get(u.pathname.split('/').at(-1)?.replace(/\.js$/,''));
-    if(u.origin===origin&&source)return route.fulfill({contentType:'text/javascript',body:source.replace(/https:\/\/[^" ]+\.supabase\.co\/rest\/v1\//g,origin+'/isolated/')});
+    if(u.origin===origin&&source)return route.fulfill({contentType:'text/javascript',body:isolateSource(source)});
     if(u.origin===origin&&u.pathname==='/mojisu_mahou/')return route.fulfill({contentType:'text/html',body:'<script type="module">import * as game from "./lab.js";window.game=game;</script>'});
     if(u.origin===origin&&u.pathname==='/isolated/games')return route.fulfill({json:[{game_slug:'mojisu_mahou'}]});
     if(u.origin===origin&&u.pathname==='/isolated/rpc/lab_record_play_start_v1'){
@@ -23,17 +24,19 @@ async function verify(retryAfter) {
     }
     unexpected.push(u.href);return route.abort();
   });
-  await ctx.addInitScript(now=>{
+  await ctx.addInitScript(({now,blockedStorage})=>{
     window.testClock=now;Date.now=()=>window.testClock;
+    if(blockedStorage) Storage.prototype.setItem=function(){throw new DOMException('isolated total write denial','QuotaExceededError');};
     window.pump=null;
     window.setInterval=(fn,delay)=>{if(delay===5000)window.pump=fn;return 1;};
-  },initial);
+  },{now:initial,blockedStorage});
   const open=async()=>{const p=await ctx.newPage();await p.goto(origin+'/mojisu_mahou/');await p.waitForFunction(()=>window.game&&window.pump);return p;};
   try{
-    const [a,b]=await Promise.all([open(),open()]);
+    let [a,b]=await Promise.all([open(),open()]);
     const run=await a.evaluate(()=>game.beginRun(''));
     const key='mojisu-lab:v1:start:'+run.id;
-    await a.waitForFunction(k=>localStorage.getItem(k),key);
+    if(blockedStorage) assert.equal(await a.evaluate(k=>localStorage.getItem(k),key),null);
+    else await a.waitForFunction(k=>localStorage.getItem(k),key);
     for(let i=0;i<60&&!requests.length;i++)await new Promise(r=>setTimeout(r,25));
     assert.equal(requests.length,1);
     const boundary=retryAfter||30000;
@@ -49,13 +52,19 @@ async function verify(retryAfter) {
     }
     assert.equal(saved?.due,initial+boundary);
     assert.equal(JSON.parse(saved.job).startedAt,initial);
+    if(blockedStorage){
+      await Promise.all([a.close(),b.close()]);
+      [a,b]=await Promise.all([open(),open()]);
+    }
     recovered=true;
     const at=async dt=>await Promise.all([a,b].map(p=>p.evaluate(n=>{window.testClock=n;window.pump();},initial+dt)));
     await at(boundary-1);await a.waitForTimeout(160);
     assert.equal(requests.length,1,'must wait through first backoff');
     await at(boundary);
     for(let i=0;i<60&&requests.length<2;i++)await new Promise(r=>setTimeout(r,25));
-    assert.deepEqual(requests,[{p_play_id:run.id,p_game_slug:'mojisu_mahou'},{p_play_id:run.id,p_game_slug:'mojisu_mahou'}],'the open tabs must retry the same start once without a reload');
+    assert.deepEqual(requests,[{p_play_id:run.id,p_game_slug:'mojisu_mahou'},{p_play_id:run.id,p_game_slug:'mojisu_mahou'}],'the two tabs must retry the same start once');
+    for(let i=0;i<60 && (await persisted());i++) await new Promise(r=>setTimeout(r,25));
+    assert.equal(await persisted(),undefined,'accepted request removes the durable backup');
     await a.waitForFunction(k=>!localStorage.getItem(k),key);
     await at(boundary+120000);await a.waitForTimeout(160);
     assert.equal(requests.length,2);
@@ -89,7 +98,7 @@ async function verify(retryAfter) {
       console.log(engine.name()+' backlog: 9 due starts drained as 4/4/1; future-due start retained.');
     }
     assert.deepEqual(unexpected,[]);
-    console.log(engine.name()+' '+boundary+' ms: open tabs retried the same primary start once at the backoff boundary; accepted receipt cleared; zero external traffic.');
+    console.log(engine.name()+' '+boundary+' ms ('+(blockedStorage?'full write denial + reopened tabs':'open tabs')+'): two tabs retried the same primary start once at the backoff boundary; accepted receipt cleared; zero external traffic.');
   }finally{await ctx.close();}
 }
 
@@ -104,7 +113,7 @@ async function verifyWake(mixed) {
     await ctx.route('**/*',async route=>{
       const req=route.request(),u=new URL(req.url());
       const source=sources.get(u.pathname.split('/').at(-1)?.replace(/\.js$/,''));
-      if(u.origin===origin&&source)return route.fulfill({contentType:'text/javascript',body:source.replace(/https:\/\/[^" ]+\.supabase\.co\/rest\/v1\//g,origin+'/isolated/')});
+      if(u.origin===origin&&source)return route.fulfill({contentType:'text/javascript',body:isolateSource(source)});
       if(u.origin===origin&&u.pathname==='/seed')return route.fulfill({contentType:'text/html',body:'<!doctype html>'});
       if(u.origin===origin&&u.pathname==='/favicon.ico')return route.fulfill({status:204});
       if(u.origin===origin&&u.pathname==='/mojisu_mahou/')return route.fulfill({contentType:'text/html',body:'<script type="module">import * as game from "./lab.js";window.game=game;</script>'});
@@ -172,6 +181,7 @@ async function verifyWake(mixed) {
 try {
   await verify(0);
   await verify(120000);
+  await verify(600000,{blockedStorage:true});
   await verifyWake(false);
   await verifyWake(true);
 } finally { await browser.close(); }
