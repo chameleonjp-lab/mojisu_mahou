@@ -146,18 +146,21 @@ async function verifyWake(mixed) {
     for(let i=0;i<80&&calls.length<4;i++)await page.waitForTimeout(25);
     await page.waitForTimeout(150);
     assert.equal(calls.length,4,'reopen/reconnect uses one four-start budget even while replies are held');
+    // Capture the in-flight pass before unblocking its responses. Storage may
+    // look empty for those rows before the pass's final housekeeping finishes.
+    await page.evaluate(()=>{window.firstDrain=window.pump();});
     release();
+    await page.evaluate(()=>window.firstDrain);
     const remain=()=>page.evaluate(async()=>{
       const {makeReceiptBackup}=await import('./receipt-backup.js');
       const journal=makeReceiptBackup(indexedDB,(a,b)=>a===b);
       return new Set([...Object.keys(localStorage),...(await journal.pending()).map(x=>x.key)].filter(k=>k.startsWith('mojisu-lab:v1:start:'))).size;
     });
-    for(let i=0;i<80&&(await remain())>6;i++)await page.waitForTimeout(25);
+    assert.equal(await remain(),6);
     for(const total of [8,9]){
       await page.evaluate(()=>window.pump());
-      for(let i=0;i<80&&calls.length<total;i++)await page.waitForTimeout(25);
       assert.equal(calls.length,total);
-      for(let i=0;i<80&&(await remain())>10-total;i++)await page.waitForTimeout(25);
+      assert.equal(await remain(),10-total);
     }
     assert.equal(await remain(),1);
     assert.deepEqual([...calls].sort(),ids);

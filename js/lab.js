@@ -291,5 +291,10 @@ if (location.href.startsWith(canonical)) {
   });
   // Read the local journal periodically only on the canonical game. An empty
   // outbox performs no request, and IndexedDB leases coalesce competing tabs.
-  setInterval(() => { if (active && navigator.onLine !== false) { void batch().flush(); void flushBackup(); } }, 5_000);
+  setInterval(() => {
+    if (active && navigator.onLine !== false) {
+      void batch().flush();
+      return flushBackup();
+    }
+  }, 5_000);
 }
