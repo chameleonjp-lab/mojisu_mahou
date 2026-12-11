@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createReceiptOutbox } from '../js/receipt-batch.js';
+import { createReceiptBatchClient, createReceiptOutbox } from '../js/receipt-batch.js';
 
 test('a receipt cannot confirm a start added after that request was formed', async () => {
   const meta = new Map([['s', {owner:'sender-a', last:2, ack:0, leaseUntil:20_000, failures:0}]]);
@@ -110,4 +110,39 @@ test('progressing partial receipts reset failures but preserve the server wait a
   assert.equal(persisted.due,240_000);
   assert.equal(await b.claim(239_999,'named-result','stall-too-early'),null);
   assert.equal((await b.claim(240_000,true,'after-stall')).first,3);
+});
+
+test('a thrown HTTP wait holds a persisted batch across tabs and keeps its original ID and day',async()=>{
+  const rows=[{seq:1,id:'33333333-3333-4333-8333-333333333333',day:'2026-12-06'}];
+  let now=60_000, persisted={producer:'producer',last:1,ack:0,due:0,failures:0,leaseUntil:0},seq=0;
+  const ask=work=>{const req={};queueMicrotask(()=>{req.result=work();req.onsuccess();});return req;};
+  const indexedDB={open:()=>ask(()=>({transaction(){
+    const tx={objectStore:()=>({
+      get:()=>ask(()=>structuredClone(persisted)),
+      put:value=>ask(()=>{persisted=structuredClone(value);}),
+      getAll:(minimum,count)=>ask(()=>rows.filter(row=>row.seq>=minimum).slice(0,count)),
+    })};
+    setImmediate(()=>tx.oncomplete());return tx;
+  }}))};
+  const seen=[];
+  const make=()=>createReceiptBatchClient({
+    outbox:createReceiptOutbox({indexedDB,keyRange:{lowerBound:n=>n}}),
+    uuid:()=>String(++seq),now:()=>now,random:()=>0.5,
+    transport:async packet=>{
+      seen.push(packet);
+      if(seen.length===1)throw Object.assign(Error('isolated 503'),{retryAfter:600_000});
+      return {status:'accepted',accepted_through:1};
+    },
+  });
+  assert.equal(await make().flush(),false);
+  assert.equal(persisted.due,660_000);
+  assert.equal(persisted.ack,0);
+  const later=make();
+  now=659_999;assert.equal(await later.flush(true),false);
+  assert.equal(await later.flush('named-result'),false);
+  assert.equal(seen.length,1);
+  now++;assert.equal(await later.flush(true),true);
+  assert.equal(persisted.ack,1);
+  assert.deepEqual(seen[0],seen[1]);
+  assert.deepEqual(seen[1].p_play_days,['2026-12-06']);
 });
