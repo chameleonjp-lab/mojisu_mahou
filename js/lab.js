@@ -62,7 +62,7 @@ export function cloudMode() {
 export async function connect() {
   try {
     if (await cloudMode()) {
-      void flush();
+      void flushBackup();
       void batch().flush();
     }
   } catch {}
@@ -193,11 +193,25 @@ let flushingBackup;
 function flushBackup() {
   return flushingBackup ??= (async () => {
     try {
-      const saved = await getBackup()?.pending() ?? [];
+      const journal = getBackup();
+      const saved = journal ? await journal.pending().catch(() => []) : [];
+      const rows = new Map(saved.map(row => [row.key, row]));
+      // The old LocalStorage queue uses the same recovery budget as IndexedDB.
+      // Do not start delivery while enumerating or lose a duplicate's saved deadline.
+      try {
+        for (const key of Object.keys(localStorage)) {
+          if (!key.startsWith(prefix) || rows.has(key)) continue;
+          const job = localStorage.getItem(key);
+          if (job) rows.set(key, {key, job});
+        }
+      } catch {}
       const startPrefix = prefix + "start:", resultPrefix = prefix + "result:";
-      const pendingStarts = new Set(saved.filter(row => row.key.startsWith(startPrefix)).map(row => row.key));
+      const pendingStarts = new Set([...rows.keys()].filter(key => key.startsWith(startPrefix)));
       const now = Date.now();
-      const ready = saved.filter(row => !(row.due > now) && !(row.until > now));
+      const ready = [...rows.values()].filter(row => {
+        if (row.due > now || row.until > now) return false;
+        try { return validRecord(row.key, JSON.parse(row.job)); } catch { return false; }
+      });
       // A due backlog must not burst into unbounded parallel HTTP requests.
       // Skip entries still waiting instead of letting the first blocked row starve the rest.
       const starts = ready.filter(row => row.key.startsWith(startPrefix)).slice(0,4);
@@ -210,13 +224,6 @@ function flushBackup() {
       await Promise.all(results.map(row => deliver(row.key)));
     } catch {}
   })().finally(() => { flushingBackup = undefined; });
-}
-async function flush() {
-  try {
-    for (const key of Object.keys(localStorage))
-      if (key.startsWith(prefix)) void deliver(key);
-  } catch {}
-  await flushBackup();
 }
 async function queue(item) {
   if (!location.href.startsWith(canonical)) return "local";

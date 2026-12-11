@@ -92,7 +92,83 @@ async function verify(retryAfter) {
     console.log(engine.name()+' '+boundary+' ms: open tabs retried the same primary start once at the backoff boundary; accepted receipt cleared; zero external traffic.');
   }finally{await ctx.close();}
 }
+
+async function verifyWake(mixed) {
+  const ctx=await browser.newContext({serviceWorkers:'block'});
+  const calls=[],unexpected=[];
+  let release;
+  const gate=new Promise(r=>{release=r;});
+  const home=origin+'/mojisu_mahou/';
+  try {
+    await ctx.routeWebSocket('**/*',ws=>{unexpected.push(ws.url());void ws.close();});
+    await ctx.route('**/*',async route=>{
+      const req=route.request(),u=new URL(req.url());
+      const source=sources.get(u.pathname.split('/').at(-1)?.replace(/\.js$/,''));
+      if(u.origin===origin&&source)return route.fulfill({contentType:'text/javascript',body:source.replace(/https:\/\/[^" ]+\.supabase\.co\/rest\/v1\//g,origin+'/isolated/')});
+      if(u.origin===origin&&u.pathname==='/seed')return route.fulfill({contentType:'text/html',body:'<!doctype html>'});
+      if(u.origin===origin&&u.pathname==='/favicon.ico')return route.fulfill({status:204});
+      if(u.origin===origin&&u.pathname==='/mojisu_mahou/')return route.fulfill({contentType:'text/html',body:'<script type="module">import * as game from "./lab.js";window.game=game;</script>'});
+      if(u.origin===origin&&u.pathname==='/isolated/games')return route.fulfill({json:[{game_slug:'mojisu_mahou'}]});
+      if(u.origin===origin&&u.pathname==='/isolated/rpc/lab_record_play_start_v1'){
+        calls.push(req.postDataJSON().p_play_id);await gate;return route.fulfill({json:true});
+      }
+      unexpected.push(u.href);return route.abort();
+    });
+    await ctx.addInitScript(t=>{
+      Date.now=()=>t;
+      window.setInterval=(fn,ms)=>{if(ms===5000)window.pump=fn;return 1;};
+    },initial);
+    const seed=await ctx.newPage();
+    await seed.goto(origin+'/seed');
+    const {ids,parked}=await seed.evaluate(async mixed=>{
+      const {makeReceiptBackup}=await import('/mojisu_mahou/receipt-backup.js');
+      const journal=makeReceiptBackup(indexedDB,(a,b)=>a===b);
+      const make=n=>'40000000-0000-4000-8000-'+String(n).padStart(12,'0');
+      const ids=Array.from({length:9},(_,i)=>make(i+1)),parked=make(0);
+      for (const [i,id] of [parked,...ids].entries()){
+        const key='mojisu-lab:v1:start:'+id,job=JSON.stringify({kind:'start',id,name:'',batch:false,startedAt:Date.now()-86_400_000});
+        if(!mixed||i%2===0)localStorage.setItem(key,job);
+        if(mixed&&i%2===1||i===0)await journal.put(key,job);
+        if(i===0){
+          await journal.claim(key,job,'parked',Date.now());
+          await journal.defer(key,job,'parked',Date.now(),600000);
+        }
+      }
+      const key='mojisu-lab:v1:result:'+parked;
+      localStorage.setItem(key,JSON.stringify({kind:'result',id:parked,name:'Fixture',score:100,wave:1,outcome:'win'}));
+      return {ids,parked};
+    },mixed);
+    await seed.close();
+    const page=await ctx.newPage();
+    await page.goto(home);
+    await page.waitForFunction(()=>window.game&&window.pump);
+    await page.evaluate(()=>{window.dispatchEvent(new Event('online'));document.dispatchEvent(new Event('visibilitychange'));});
+    for(let i=0;i<80&&calls.length<4;i++)await page.waitForTimeout(25);
+    await page.waitForTimeout(150);
+    assert.equal(calls.length,4,'reopen/reconnect uses one four-start budget even while replies are held');
+    release();
+    const remain=()=>page.evaluate(async()=>{
+      const {makeReceiptBackup}=await import('./receipt-backup.js');
+      const journal=makeReceiptBackup(indexedDB,(a,b)=>a===b);
+      return new Set([...Object.keys(localStorage),...(await journal.pending()).map(x=>x.key)].filter(k=>k.startsWith('mojisu-lab:v1:start:'))).size;
+    });
+    for(let i=0;i<80&&(await remain())>6;i++)await page.waitForTimeout(25);
+    for(const total of [8,9]){
+      await page.evaluate(()=>window.pump());
+      for(let i=0;i<80&&calls.length<total;i++)await page.waitForTimeout(25);
+      assert.equal(calls.length,total);
+      for(let i=0;i<80&&(await remain())>10-total;i++)await page.waitForTimeout(25);
+    }
+    assert.equal(await remain(),1);
+    assert.deepEqual([...calls].sort(),ids);
+    assert.ok(!calls.includes(parked));
+    assert.deepEqual(unexpected,[],'the named result must not leave while its own start waits');
+    console.log(engine.name()+' '+(mixed?'mixed':'primary')+' reload: held responses use one 4/4/1 budget, parked start and dependent result stay queued.');
+  } finally {release();await ctx.close();}
+}
 try {
   await verify(0);
   await verify(120000);
+  await verifyWake(false);
+  await verifyWake(true);
 } finally { await browser.close(); }
