@@ -628,7 +628,7 @@ function loop(ts) {
   const dt = Math.min(elapsed, 100) / 1000;
   const fighting = game.phase === "fight";
   let movement = [game.heading.x, game.heading.z];
-  if (fighting) debt += dt * 1000;
+  if (run && fighting) debt += dt * 1000;
   const trackWalk = game.wave === 1 && tutorial.wants("clock");
   while (debt >= 10 && game.phase === "fight") {
     const { x, z } = game.player;
@@ -981,7 +981,8 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (
-    run && screen === "battle" &&
+    // A key held after guide dismissal may precede the first frame. Only a started run consumes it.
+    !document.hidden && screen === "battle" &&
     [...keymap(), "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"].includes(
       e.code,
     )
