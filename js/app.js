@@ -224,6 +224,7 @@ function entering(page) {
   score.scene(page === "result" ? "results" : "selection", page === "result");
   score.paused(false);
   viewRequest++;
+  busy = false;
   document.documentElement.lang = lang;
   document.documentElement.classList.toggle("soft-effects", Boolean(settings.low || settings.calm));
   app.hidden = false;
@@ -544,10 +545,12 @@ function move() {
 async function start() {
   if (!["done", "retry-confirm"].includes(screen) || busy) return;
   const selected = screen === "retry-confirm" ? game.book.ids : ids;
+  const request = viewRequest;
   busy = true;
   try {
     if (!world) {
       const mod = await import("./world.js");
+      if (request !== viewRequest) return;
       world = mod.makeWorld($("world"));
     }
     world.reset();
@@ -561,7 +564,7 @@ async function start() {
     pendingLessons.clear();
     guideDistance = 0;
     nextWave(game);
-    run = beginRun(settings.name || "");
+    run = null;
     screen = "battle";
     menuStage?.mount(null, null, settings);
     fightMusic();
@@ -576,6 +579,7 @@ async function start() {
     if (document.hidden) pause();
     else frame = requestAnimationFrame(loop);
   } catch (err) {
+    if (request !== viewRequest) return;
     console.error(err);
     notice =
       lang === "ja"
@@ -583,7 +587,7 @@ async function start() {
         : "3D rendering unavailable (WebGL).";
     home();
   } finally {
-    busy = false;
+    if (request === viewRequest) busy = false;
   }
 }
 function hud() {
@@ -614,6 +618,7 @@ function hud() {
 }
 function loop(ts) {
   if (screen !== "battle" || tutorial.active) return;
+  if (!run && document.hidden) return pause();
   const elapsed = last ? ts - last : 0;
   last = ts;
   if (lastFrameEnd && ts - lastFrameEnd > 2000) {
@@ -623,7 +628,7 @@ function loop(ts) {
   const dt = Math.min(elapsed, 100) / 1000;
   const fighting = game.phase === "fight";
   let movement = [game.heading.x, game.heading.z];
-  if (fighting) debt += dt * 1000;
+  if (run && fighting) debt += dt * 1000;
   const trackWalk = game.wave === 1 && tutorial.wants("clock");
   while (debt >= 10 && game.phase === "fight") {
     const { x, z } = game.player;
@@ -633,9 +638,24 @@ function loop(ts) {
     debt -= 10;
   }
   for (const ev of game.events) score.event(ev, game.book);
-  world.render(game, dt, movement, settings.low, settings.calm);
-  battleLabels.render(game, world, dt);
-  hud();
+  if (!run) {
+    const canvas = $("world");
+    if (!canvas.clientWidth || !canvas.clientHeight) return pause();
+  }
+  try {
+    world.render(game, dt, movement, settings.low, settings.calm);
+    if (!run) {
+      const canvas = $("world");
+      const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+      if (!gl || gl.isContextLost()) return pause();
+    }
+    battleLabels.render(game, world, dt);
+    hud();
+  } catch (error) {
+    if (run) throw error;
+    console.error(error);
+    return pause();
+  }
   const cleared = game.phase === "between" || game.phase === "won";
   if (game.events.some(ev => ev.kind === "hurt")) {
     const edge = $("hit-edge"), bar = $("hpfill").parentElement;
@@ -656,6 +676,18 @@ function loop(ts) {
   }
   game.events.length = 0;
   if (showPendingLesson()) return;
+  if (!run) {
+    const rect = pad.getBoundingClientRect();
+    const vp = window.visualViewport;
+    const x = vp?.offsetLeft ?? 0, y = vp?.offsetTop ?? 0;
+    const left = Math.max(rect.left, x), top = Math.max(rect.top, y);
+    const right = Math.min(rect.right, x + (vp?.width ?? innerWidth));
+    const bottom = Math.min(rect.bottom, y + (vp?.height ?? innerHeight));
+    const canMove = (u, v) => pad.contains(document.elementFromPoint(left + (right - left) * u, top + (bottom - top) * v));
+    if (document.hidden || right <= left || bottom <= top ||
+        !(canMove(.5,.5) || canMove(.25,.25) || canMove(.75,.25) || canMove(.25,.75) || canMove(.75,.75))) return pause();
+    run = beginRun(settings.name || "");
+  }
   if (cleared && $("wave-clear").hidden) {
     score.scene(null, true);
     score.cue("wave");
@@ -696,7 +728,7 @@ function pause() {
   screen = "pause";
   score.paused(true);
   cancelAnimationFrame(frame);
-  modal(t.pause, btn("resume", t.resume, "primary") + (game.phase === "fight" ? btn("retire?", t.retire) : ""));
+  modal(t.pause, btn("resume", t.resume, "primary") + (!run ? btn("home", t.home) : game.phase === "fight" ? btn("retire?", t.retire) : ""));
 }
 function resume() {
   if (screen !== "pause") return;
@@ -790,7 +822,7 @@ function result() {
 let binding = null;
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-do]");
-  if (!button || button.disabled || busy) return;
+  if (!button || button.disabled || (busy && !["home", "result"].includes(button.dataset.do))) return;
   const [a, val] = button.dataset.do.split(":");
   const i = Number(val);
   score.cue("tap");
@@ -862,7 +894,7 @@ document.addEventListener("click", async (e) => {
   else if (a === "retire?" && screen === "pause")
     modal(t.retire + "?", btn("resume", t.resume) + btn("retire", t.retire));
   else if (a === "retire" && screen === "pause") {
-    if (game.phase !== "fight") return;
+    if (!run || game.phase !== "fight") return;
     game.phase = "retired";
     finish();
   }
@@ -889,7 +921,7 @@ $("pause").onclick = pause;
 const pad = $("pad"),
   stick = $("stick");
 pad.onpointerdown = (e) => {
-  if (e.pointerType === "mouse" || screen !== "battle" || tutorial.active || stickId !== null) return;
+  if (e.pointerType === "mouse" || !run || screen !== "battle" || tutorial.active || stickId !== null) return;
   mouseTarget = null;
   arena.dataset.pointer = "touch";
   try {
@@ -918,7 +950,7 @@ for (const kind of ["pointerup", "pointercancel", "lostpointercapture"])
     if (e.pointerId === stickId) resetInput();
   });
 arena.addEventListener("pointermove", (event) => {
-  if (event.pointerType !== "mouse" || screen !== "battle" || tutorial.active || stickId !== null || pressed.size) return;
+  if (event.pointerType !== "mouse" || !run || screen !== "battle" || tutorial.active || stickId !== null || pressed.size) return;
   if (arena.dataset.pointer !== "mouse") arena.dataset.pointer = "mouse";
   mouseTarget = event.target.closest("button") ? null : world.floorAt(event.clientX, event.clientY);
 });
@@ -949,7 +981,8 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (
-    screen === "battle" &&
+    // A key held after guide dismissal may precede the first frame. Only a started run consumes it.
+    !document.hidden && screen === "battle" &&
     [...keymap(), "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"].includes(
       e.code,
     )

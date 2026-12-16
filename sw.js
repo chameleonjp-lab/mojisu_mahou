@@ -1,7 +1,14 @@
 // Cache only this game's versioned shell; leave API requests and other games alone.
+const appIntegrity = "sha256-qSsqRwLTwZHUIg8aqyfvxuK4VrP+y0nApvKiUlJWMT4=";
+const entryIntegrity = "sha256-kOt+dFvaFEk1sBs2Ar0zYTXSpms2SYI4zpeujGIrONA=";
 const root = new URL("./", self.location.href),
   prefix = "mojisu-mahou:" + root.pathname + ":",
-  cacheName = prefix + "20261210.2-mojisu-first-offline-start";
+  cacheName = prefix + "20261215.1-mojisu-visible-start-b10001aa-sri" + ":" + appIntegrity + ":" + entryIntegrity;
+const appURL = new URL("js/app.js", root).href;
+const entryURLs = new Set(["", "index.html"].map((p) => new URL(p, root).href));
+const integrityFor = (url) => url === appURL ? appIntegrity : entryURLs.has(url) ? entryIntegrity : "";
+const shellRequest = (url) =>
+  new Request(url, { cache: "reload", integrity: integrityFor(url) });
 const files = [
   "",
   "index.html",
@@ -34,18 +41,12 @@ self.addEventListener("install", (event) =>
   event.waitUntil(
     caches
       .open(cacheName)
-      .then((cache) => cache.addAll(files.map((p) => new URL(p, root).href))),
+      .then((cache) => cache.addAll(files.map((p) => shellRequest(new URL(p, root).href)))),
   ),
 );
+// Do not force activation or remove older caches while introducing this version.
 self.addEventListener("activate", (event) =>
-  event.waitUntil(
-    (async () => {
-      for (const name of await caches.keys())
-        if (name.startsWith(prefix) && name !== cacheName)
-          await caches.delete(name);
-      await self.clients.claim();
-    })(),
-  ),
+  event.waitUntil(self.clients.claim()),
 );
 const assets = new Set(files.map((p) => new URL(p, root).href));
 self.addEventListener("fetch", (event) => {
@@ -58,7 +59,9 @@ self.addEventListener("fetch", (event) => {
     caches
       .open(cacheName)
       .then(
-        async (cache) => (await cache.match(url.href)) || fetch(event.request),
+        async (cache) =>
+          (await cache.match(url.href)) ||
+          fetch(integrityFor(url.href) ? shellRequest(url.href) : event.request),
       ),
   );
 });
